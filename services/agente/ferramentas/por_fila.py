@@ -91,7 +91,7 @@ def _selecionar(args: dict, s: Sessao) -> dict:
         return {**args, "_lido_do_chamado": True, "_erro": texto}
 
     def abrir(numero: str):
-        f = ler_ficha(s.pagina, numero, s.log, recente=False)
+        f = s.ler(lambda: ler_ficha(s.pagina, numero, s.log, recente=False))
         if f is None:
             notas.append(f"{numero}: não consegui abrir")
         return f
@@ -117,7 +117,7 @@ def _selecionar(args: dict, s: Sessao) -> dict:
         return erro(f"Na fila {fila}: os chamados de qual usuário? (ou 'todos' da fila). "
                     "Pergunte ao técnico.")
 
-    linhas = ler_fila(s.pagina(), s.log, fila)
+    linhas = s.ler(lambda: ler_fila(s.pagina(), s.log, fila))
     if linhas is None:
         return erro(f"Não consegui ler a fila {fila} (a tela não carregou).")
     if not linhas:

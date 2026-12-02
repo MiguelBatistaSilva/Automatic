@@ -19,7 +19,7 @@ from services.agente.ferramentas.base import (
     _lista,
     _sem_acento,
 )
-from services.agente.sessao import Resultado, Sessao
+from services.agente.sessao import NAO_TENTADO, Resultado, Sessao
 from services.regras.sla_engine import FILAS, FILA_PADRAO
 
 
@@ -48,8 +48,12 @@ def _exec_sla(a, s: Sessao) -> Resultado:
     linhas = [f"**SLA — fila {a['fila']}**"]
     todos_ok = True
     for numero in a["chamados"]:
+        if s.parou:
+            todos_ok = False
+            linhas.append(f"- ⏸ {numero} — {NAO_TENTADO}")
+            continue
         s.log(f"Analisando o SLA de {numero}...", "status")
-        historico = extrair_historico_chamado(page, numero, s.log)
+        historico = s.ler(lambda: extrair_historico_chamado(page, numero, s.log))
         if historico is None:
             todos_ok = False
             linhas.append(f"- ❌ {numero} — não consegui abrir o chamado ou ler o histórico")
@@ -125,7 +129,7 @@ def _inv_buscar_chamado(args: dict, s: Sessao) -> str:
     eu = _tecnico_logado(page)
     lidas, batem, onde = [], [], ""
     for nome_fila in ([fila_dita] if fila_dita else _FILAS_DA_BUSCA):
-        fila = ler_fila(page, s.log, nome_fila)
+        fila = s.ler(lambda: ler_fila(page, s.log, nome_fila))
         if fila is None:
             lidas.append(f"{nome_fila} (não carregou)")
             continue
@@ -172,7 +176,7 @@ def _inv_verificar_sla(args: dict, s: Sessao) -> str:
         return f"Fila desconhecida: '{fila}'. Filas válidas: {', '.join(FILAS)}."
     saida = []
     for numero in chamados:
-        historico = extrair_historico_chamado(s.pagina(), numero, s.log)
+        historico = s.ler(lambda: extrair_historico_chamado(s.pagina(), numero, s.log))
         if historico is None:
             saida.append(f"{numero}: não consegui ler o histórico")
             continue
@@ -223,7 +227,7 @@ def _inv_analisar_chamado(args: dict, s: Sessao) -> str:
         # "Analisa a minha fila" / "a fila do 2N CATI FCB" (12/11): lê a fila
         # AQUI — para a IA vão só os números (os nomes ficam no código).
         from services.fluxos.flow_minhafila_pw import ler_fila
-        fila = ler_fila(page, s.log, fila_dita)
+        fila = s.ler(lambda: ler_fila(page, s.log, fila_dita))
         if fila is None:
             return f"Não consegui ler a fila {fila_dita} (a tela não carregou)."
         if not fila:
@@ -238,7 +242,7 @@ def _inv_analisar_chamado(args: dict, s: Sessao) -> str:
         chamados = chamados[:_MAX_TRIAGEM]
     for numero in (c.strip().upper() for c in chamados):
         # Relê (recente=False): o técnico pode ter acabado de corrigir algo.
-        f = ler_ficha(lambda: page, numero, s.log, recente=False)
+        f = s.ler(lambda: ler_ficha(lambda: page, numero, s.log, recente=False))
         if f is None:
             saida.append(f"{numero}: não consegui abrir o chamado")
             continue

@@ -35,7 +35,7 @@ from services.agente.ferramentas.verificacoes import (
     _pergunta_edificio,
     _retomada,
 )
-from services.agente.sessao import Resultado, Sessao
+from services.agente.sessao import CAIU_DE_NOVO, CONFERIR, NAO_TENTADO, Resultado, Sessao
 from services.regras.sla_engine import FILAS, FILA_PADRAO
 
 
@@ -100,6 +100,9 @@ def _exec_lote(funcao: Callable, titulo: str, com_texto: bool, devolve_info: boo
         page = s.pagina()
         r = {}
         for numero in a["chamados"]:
+            if s.parou:
+                r[numero] = (False, NAO_TENTADO)
+                continue
             s.log(f"{titulo}: chamado {numero}...", "status")
             try:
                 if com_texto:
@@ -110,10 +113,15 @@ def _exec_lote(funcao: Callable, titulo: str, com_texto: bool, devolve_info: boo
                 r[numero] = (ok, "" if ok else "o fluxo não chegou ao fim")
             except Exception as e:  # um chamado não derruba os outros
                 r[numero] = (False, str(e))
+            # 02/12: sessão caiu — não refaz (pode ter salvado), reloga e segue.
+            if not r[numero][0] and s.recuperar() is not None:
+                r[numero] = (False, CONFERIR)
         feitos = sum(1 for v in r.values() if v[0])
         cab = f"**{titulo}{' (simulação, nada salvo)' if s.modo_teste else ''}** — {feitos} de {len(r)}."
         linhas = [cab] + [f"- {_ok_falha(v[0])} {n}" + (f" — {v[1]}" if not v[0] and v[1] else "")
                           for n, v in r.items()]
+        if s.parou:
+            linhas.append(f"\n{CAIU_DE_NOVO}")
         return Resultado("\n".join(linhas), ok=feitos == len(r))
     return executar
 
@@ -259,7 +267,7 @@ def _antes_atribuir(args: dict, s: Sessao) -> dict:
     from services.agente.ficha import ler_ficha
 
     chamados = _lista(args.get("chamados"))
-    f = ler_ficha(s.pagina, chamados[0], s.log)
+    f = s.ler(lambda: ler_ficha(s.pagina, chamados[0], s.log))
     return {**args, "_fila_atual": f.fila} if f and f.fila else args
 
 
@@ -322,6 +330,9 @@ def _exec_config_filas(a, s: Sessao) -> Resultado:
               "simulado": "seria criado"}[perfil]
     feitos, linhas = 0, [f"- ✅ Perfil de coluna **{PERFIL_PADRAO}** ({estado})"]
     for fila in a["filas"]:
+        if s.parou:
+            linhas.append(f"- ⏸ {fila} — {NAO_TENTADO}")
+            continue
         s.log(f"Configurando a fila {fila}...", "status")
         try:
             ok = configurar_fila(page, s.log, fila, PERFIL_PADRAO, s.modo_teste,
@@ -329,10 +340,14 @@ def _exec_config_filas(a, s: Sessao) -> Resultado:
             erro = "" if ok else " — o fluxo não chegou ao fim"
         except Exception as e:  # uma fila não derruba as outras
             ok, erro = False, f" — {e}"
+        if not ok and s.recuperar() is not None:
+            erro = f" — {CONFERIR}"
         feitos += ok
         linhas.append(f"- {_ok_falha(ok)} {fila}{erro}")
     sufixo = " (simulação, nada salvo)" if s.modo_teste else ""
     cab = f"**Configurar filas{sufixo}** — {feitos} de {len(a['filas'])}."
+    if s.parou:
+        linhas.append(f"\n{CAIU_DE_NOVO}")
     return Resultado("\n".join([cab] + linhas), ok=feitos == len(a["filas"]))
 
 
@@ -376,6 +391,9 @@ def _exec_programar(a, s: Sessao) -> Resultado:
     page = s.pagina()
     feitos, linhas = 0, []
     for numero in a["chamados"]:
+        if s.parou:
+            linhas.append(f"- ⏸ {numero} — {NAO_TENTADO}")
+            continue
         s.log(f"Programando atendimento do chamado {numero}...", "status")
         try:
             ok, info = programar_atendimento(page, s.log, numero, a["dia"], a["hora"],
@@ -383,6 +401,8 @@ def _exec_programar(a, s: Sessao) -> Resultado:
             erro = "" if ok else " (o fluxo não chegou ao fim)"
         except Exception as e:
             ok, info, erro = False, {}, f" ({e})"
+        if not ok and s.recuperar() is not None:
+            erro = f" ({CONFERIR})"
         feitos += ok
         if ok and not s.modo_teste:
             try:
@@ -400,6 +420,8 @@ def _exec_programar(a, s: Sessao) -> Resultado:
     rodape = [] if s.modo_teste or not feitos else [
         f"Inicia sozinho na hora marcada, com o app ou o bot aberto. Passados {agendados._TOLERANCIA_MIN} "
         "min sem nenhum deles aberto, não inicia mais."]
+    if s.parou:
+        rodape.append(f"\n{CAIU_DE_NOVO}")
     return Resultado("\n".join([cab] + linhas + rodape), ok=feitos == len(a["chamados"]))
 
 
@@ -496,6 +518,9 @@ def _exec_resolver(a, s: Sessao) -> Resultado:
     page = s.pagina()
     feitos, linhas = 0, []
     for numero in a["chamados"]:
+        if s.parou:
+            linhas.append(f"- ⏸ {numero} — {NAO_TENTADO}")
+            continue
         ret = retomadas.get(numero.strip().upper())
         if ret and not ret[0]:
             linhas.append(f"- {_ok_falha(False)} {numero} — NÃO resolvido: '{ret[1]}' falhou")
@@ -519,6 +544,8 @@ def _exec_resolver(a, s: Sessao) -> Resultado:
                                         a["fila"], s.modo_teste)
         except Exception as e:
             ok, info = False, {"erro": str(e)}
+        if not ok and s.recuperar() is not None:
+            info = {"erro": CONFERIR}
         feitos += ok
         if info.get("estourado"):
             motivo = f" — NÃO resolvido: SLA {info['sla']}"
@@ -529,6 +556,8 @@ def _exec_resolver(a, s: Sessao) -> Resultado:
         linhas.append(f"- {_ok_falha(ok)} {numero}{motivo}")
     sufixo = " (simulação, nada salvo)" if s.modo_teste else ""
     cab = f"**Resolver chamado{sufixo}** — {feitos} de {len(a['chamados'])}."
+    if s.parou:
+        linhas.append(f"\n{CAIU_DE_NOVO}")
     return Resultado("\n".join([cab] + linhas), ok=feitos == len(a["chamados"]))
 
 

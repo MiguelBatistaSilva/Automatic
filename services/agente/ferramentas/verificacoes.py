@@ -10,7 +10,7 @@ O resolver continua corrigindo antes e só resolve o chamado que ficou certo.
 import datetime
 
 from services.agente.ferramentas.base import _lista
-from services.agente.sessao import Sessao
+from services.agente.sessao import CONFERIR, NAO_TENTADO, Sessao
 
 # --------------------------------------------------------------------------- #
 # Correção do chamado (30/10) — Edifício e Item B
@@ -46,7 +46,7 @@ def _antes_corrigir(args: dict, s: Sessao) -> dict:
     dito = str(args.get("edificio") or "").strip()
     correcoes, linhas, pendencias = {}, [], []
     for numero in (c.strip().upper() for c in _lista(args.get("chamados"))):
-        f = ler_ficha(s.pagina, numero, s.log)
+        f = s.ler(lambda: ler_ficha(s.pagina, numero, s.log))
         if f is None:
             linhas.append(f"{numero}: não consegui abrir para conferir Edifício e Item B")
             continue
@@ -154,12 +154,22 @@ def _executar_correcoes(a: dict, s: Sessao) -> dict[str, tuple[bool, str]]:
         if i in feitos:
             saida[numero] = (True, "já feito na rodada anterior")
             continue
+        if s.parou:
+            saida[numero] = (False, NAO_TENTADO)
+            continue
         s.log(f"Corrigindo o chamado {numero}...", "status")
-        try:
-            ok, info = corrigir_chamado(s.pagina(), s.log, numero, c.get("edificio", ""),
-                                        c.get("item_b", ""), s.modo_teste)
-        except Exception as e:
-            ok, info = False, {"erro": str(e), "mudou": {}}
+        # 02/12: a correção lê a tela antes de gravar (o que já está certo não
+        # muda), então depois de relogar é seguro corrigir de novo.
+        for _vez in range(2):
+            try:
+                ok, info = corrigir_chamado(s.pagina(), s.log, numero, c.get("edificio", ""),
+                                            c.get("item_b", ""), s.modo_teste)
+            except Exception as e:
+                ok, info = False, {"erro": str(e), "mudou": {}}
+            if ok or not s.recuperar():
+                break
+        if not ok and s.parou:
+            info = {"erro": CONFERIR, "mudou": {}}
         esquecer(numero)
         mudou = "; ".join(f"{k}: {d}" for k, (_, d) in info.get("mudou", {}).items())
         # Tombo com VÁRIOS itens no Assyst (ou não achado sobre item de
@@ -257,6 +267,9 @@ def _executar_retomadas(a: dict, s: Sessao) -> dict[str, tuple[bool, str]]:
 
     saida = {}
     for numero, pausa in (a.get("retomar") or {}).items():
+        if s.parou:
+            saida[numero] = (False, NAO_TENTADO)
+            continue
         s.log(f"Retomando o chamado {numero} ({_PAR_DA_PAUSA[pausa]})...", "status")
         try:
             if pausa == "Atendimento Programado":
@@ -267,5 +280,8 @@ def _executar_retomadas(a: dict, s: Sessao) -> dict[str, tuple[bool, str]]:
             ok = False
             s.log(f"Falha ao retomar {numero}: {e}", "error")
         esquecer(numero)
+        if not ok and s.recuperar() is not None:
+            saida[numero] = (False, f"{_PAR_DA_PAUSA[pausa]} — {CONFERIR}")
+            continue
         saida[numero] = (bool(ok), _PAR_DA_PAUSA[pausa])
     return saida

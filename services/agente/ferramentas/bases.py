@@ -221,7 +221,7 @@ def _antes_desmembrar(args: dict, s: Sessao) -> dict:
     from services.agente import triagem
     from services.agente.ficha import ler_ficha
 
-    f = ler_ficha(s.pagina, str(args.get("chamado_pai") or ""), s.log)
+    f = s.ler(lambda: ler_ficha(s.pagina, str(args.get("chamado_pai") or ""), s.log))
     if f is None:
         return args
     pedido = f.pedido

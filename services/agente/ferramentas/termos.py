@@ -169,7 +169,7 @@ def _antes_termo(args: dict, s: Sessao) -> dict:
     from services.agente.ficha import ler_ficha
 
     args = _hostname_fora_do_nome(args)
-    f = ler_ficha(s.pagina, str(args.get("chamado") or ""), s.log)
+    f = s.ler(lambda: ler_ficha(s.pagina, str(args.get("chamado") or ""), s.log))
     args = _maquinas_do_itom(_saiu_do_chamado(args, f), s)
     if f is None:
         return args
@@ -309,7 +309,7 @@ def _antes_demanda(args: dict, s: Sessao) -> dict:
     from services.agente.ficha import ler_ficha
     from services.termos.demanda import nome_proprio
 
-    f = ler_ficha(s.pagina, str(args.get("chamado") or ""), s.log)
+    f = s.ler(lambda: ler_ficha(s.pagina, str(args.get("chamado") or ""), s.log))
     if f is None:
         return args
     dito = str(args.get("local") or "").strip()

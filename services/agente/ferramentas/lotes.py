@@ -19,7 +19,7 @@ lote — na página da Sessao (com Simular).
 """
 
 from services.agente.ferramentas.base import Acao, Ferramenta, _lista_curta
-from services.agente.sessao import Resultado, Sessao
+from services.agente.sessao import CAIU_DE_NOVO, CONFERIR, NAO_TENTADO, Resultado, Sessao
 
 # modo da tela -> (rótulo, palavra que o técnico usa)
 _MODOS = {
@@ -165,14 +165,22 @@ def _exec_do_app(a: dict, s: Sessao) -> Resultado:
             corpo.append(f"- ✅ {chamado} — já feito antes")
             n_ok += 1
             continue
+        if s.parou:
+            corpo.append(f"- ⏸ {chamado} — {NAO_TENTADO}")
+            continue
         if modo == "itemb":
             tombo = itens[i].split(",", 1)[1]
             s.log(f"Corrigindo o Item B do {chamado} (tombo {tombo})...", "status")
-            try:
-                ok, info = corrigir_chamado(s.pagina(), s.log, chamado, item_b=f"*{tombo}",
-                                            modo_teste=s.modo_teste)
-            except Exception as e:
-                ok, info = False, {"erro": str(e)}
+            for _vez in range(2):   # 02/12: relê antes de gravar, refazer é seguro
+                try:
+                    ok, info = corrigir_chamado(s.pagina(), s.log, chamado, item_b=f"*{tombo}",
+                                                modo_teste=s.modo_teste)
+                except Exception as e:
+                    ok, info = False, {"erro": str(e)}
+                if ok or not s.recuperar():
+                    break
+            if not ok and s.parou:
+                info = {"erro": CONFERIR}
             esquecer(chamado)
             if not ok:
                 situacao, detalhe = "erro", info.get("erro", "")
@@ -190,6 +198,8 @@ def _exec_do_app(a: dict, s: Sessao) -> Resultado:
             except Exception as e:
                 l.situacao, l.detalhe = "erro", str(e)
             situacao, detalhe = l.situacao, (l.detalhe if l.situacao == "erro" else "")
+            if situacao == "erro" and s.recuperar() is not None:
+                detalhe = CONFERIR
         if not s.modo_teste and situacao in _FEITO[modo]:
             memoria_lote.marcar(k, i, situacao=situacao)
         marca = "❌" if situacao == "erro" else "⚠️" if situacao == "não corrigido" else "✅"
@@ -198,6 +208,8 @@ def _exec_do_app(a: dict, s: Sessao) -> Resultado:
     sufixo = " (simulação, nada salvo)" if s.modo_teste else ""
     titulo = "Corrigir Item B" if modo == "itemb" else "Importar documento"
     cab = f"**{titulo}{sufixo}** — {n_ok} de {len(refs)}."
+    if s.parou:
+        corpo.append(f"\n{CAIU_DE_NOVO}")
     return Resultado("\n".join([cab] + corpo), ok=all("❌" not in c for c in corpo))
 
 

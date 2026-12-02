@@ -54,7 +54,7 @@ def _antes_despacho(args: dict, s: Sessao) -> dict:
     chamados = _lista(args.get("chamado"))
     tipo = dop.tipo_de(args.get("tipo") or "")
     tombos: list[str] = []
-    f = ler_ficha(s.pagina, chamados[0], s.log) if len(chamados) == 1 else None
+    f = s.ler(lambda: ler_ficha(s.pagina, chamados[0], s.log)) if len(chamados) == 1 else None
     if f is not None:
         out["_lido_do_chamado"] = True
         # "Local:" da descrição; senão nível/setor/sala escritos soltos nela

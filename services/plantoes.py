@@ -742,6 +742,7 @@ def _programar(e: dict, grupo: str, sessao) -> tuple[int, int]:
     """'Atendimento Programado' em cada chamado criado do bloco, para o dia
     dele às 08:00. Pula os já programados. Devolve (programados, criados)."""
     from services.fluxos.flow_programar_pw import programar_atendimento
+    from services.agente.sessao import CAIU_DE_NOVO
 
     criadas = _criadas(e, grupo)
     dias = _dias_das_linhas(e, grupo)
@@ -751,7 +752,11 @@ def _programar(e: dict, grupo: str, sessao) -> tuple[int, int]:
         registrar(grupo, f"Programando {len(pendentes)} chamado(s) para as "
                          f"{HORA_PROGRAMADO} do dia de cada plantão.", "status")
         page = sessao.pagina()
-    for i in pendentes:
+        # A criação pode ter terminado com a sessão caída (01/12).
+        if sessao.caiu() and not sessao.relogar():
+            registrar(grupo, CAIU_DE_NOVO, "error")
+            pendentes = []
+    for n, i in enumerate(pendentes):
         numero, dia = criadas[i], f"{dias[i]:%d/%m}"
         registrar(grupo, f"Programando {numero} para {dia} às {HORA_PROGRAMADO}...", "status")
         try:
@@ -762,8 +767,17 @@ def _programar(e: dict, grupo: str, sessao) -> tuple[int, int]:
             registrar(grupo, f"Erro: {ex or type(ex).__name__}", "error")
         if ok:
             _marcar_programado(grupo, i, numero)
-        else:
+            continue
+        if not sessao.caiu():
             registrar(grupo, f"{numero}: não foi programado. Confira no Assyst.", "error")
+            continue
+        # 01/12: sessão caiu. Este não é refeito agora (o Programado pode ter
+        # sido salvo antes da queda); reloga uma vez e segue com os próximos.
+        registrar(grupo, f"{numero}: a sessão caiu — confira no Assyst se ficou "
+                         "programado.", "error")
+        if n < len(pendentes) - 1 and not sessao.relogar():
+            registrar(grupo, CAIU_DE_NOVO, "error")
+            break
     feitos = _programados(grupo)
     return sum(1 for i in criadas if str(i) in feitos), len(criadas)
 

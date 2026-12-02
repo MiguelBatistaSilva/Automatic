@@ -20,7 +20,7 @@ from services.agente.ferramentas.base import (
     _sem_acento,
     normalizar_tombo,
 )
-from services.agente.sessao import Resultado, Sessao
+from services.agente.sessao import CAIU_DE_NOVO, Resultado, Sessao
 from services.regras.requisicao_campos import ORDEM_COLUNAS, POR_CHAVE, SEPARADOR
 from services.regras.sla_engine import FILAS
 
@@ -202,6 +202,23 @@ def _exec_requisicoes(a: dict, s: Sessao) -> Resultado:
                 criada, erro = None, str(e)
             else:
                 erro = "o fluxo não concluiu"
+            if criada is None and s.caiu():
+                # 01/12, padrão da aba Requisição: a linha em que a sessão caiu
+                # NÃO é recriada (se caiu depois do Salvar, o chamado pode ter
+                # nascido) — avisa para conferir, reloga e segue com as próximas.
+                resultado.append(f"- ❌ {i + 1}. sessão caiu — confira no Assyst antes "
+                                 "de tentar de novo (o chamado pode ter sido criado)")
+                if i == total - 1:
+                    break
+                if not s.relogar():
+                    log(CAIU_DE_NOVO, "error")
+                    resultado += [
+                        f"- ✅ {j + 1}. **{feitas[j].get('numero', '')}** (já criada antes)"
+                        if j in feitas else f"- ⏸ {j + 1}. não tentada (sessão caiu)"
+                        for j in range(i + 1, total)]
+                    resultado.append(f"\n{CAIU_DE_NOVO}")
+                    break
+                continue
             if criada is None:
                 resultado.append(f"- ❌ {i + 1}. falhou ({erro})")
                 _descartar_formulario(page, log)

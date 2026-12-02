@@ -83,7 +83,7 @@ def atendimento_page() -> rx.Component:
                 rx.button(
                     rx.icon("shield", size=16),
                     rx.cond(AtendimentoState.sentinela_ligado,
-                            "Sentry Mode: ligado", "Sentry Mode"),
+                            "Sentry Mode: on", "Sentry Mode"),
                     on_click=AtendimentoState.alternar_sentinela,
                     variant=rx.cond(AtendimentoState.sentinela_ligado, "solid", "soft"),
                     color_scheme=rx.cond(AtendimentoState.sentinela_ligado, "green", "gray"),
@@ -92,14 +92,19 @@ def atendimento_page() -> rx.Component:
                 ),
                 rx.cond(
                     AtendimentoState.sentinela_ligado,
-                    botao_secundario(
-                        "Varrer agora",
-                        on_click=AtendimentoState.varrer_agora,
-                        disabled=AtendimentoState.sentinela_rodando,
-                        title=AtendimentoState.sentinela_info,
+                    # 02/12: andamento no tooltip. O tooltip vai num box em volta:
+                    # botão desabilitado não recebe o mouse.
+                    rx.tooltip(
+                        rx.box(botao_secundario(
+                            rx.cond(AtendimentoState.sentinela_rodando,
+                                    "Scanning...", "Scan now"),
+                            on_click=AtendimentoState.varrer_agora,
+                            disabled=AtendimentoState.sentinela_rodando,
+                        )),
+                        content=AtendimentoState.sentinela_info,
                     ),
                 ),
-                botao_secundario("Atualizar", on_click=AtendimentoState.carregar),
+                botao_secundario("Refresh", on_click=AtendimentoState.carregar),
                 spacing="2",
             ),
             justify="between",

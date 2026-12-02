@@ -67,6 +67,18 @@ class SessaoFalsa:
     def fechar(self):
         pass
 
+    # 02/12: recuperação de sessão — aqui a sessão nunca cai.
+    parou = False
+
+    def caiu(self):
+        return False
+
+    def recuperar(self):
+        return None
+
+    def ler(self, fn):
+        return fn()
+
 
 def _ficha_falsa(pagina, numero, log, recente=True):
     descricao = _descricoes.get(numero.strip().upper())

@@ -15,7 +15,17 @@ fechar a Sessao na MESMA thread (a do executor do plano).
 
 import dataclasses
 
-from services.assyst.browser_pw import NavegadorPW, _fazer_login_pw
+from services.assyst.browser_pw import NavegadorPW, _fazer_login_pw, _tela_de_login_pw
+
+# 01/12: recuperação de sessão no padrão da aba Requisição. UM relogin por
+# execução: em 27/11 o "loop" foi outro técnico entrando com a MESMA matrícula —
+# relogar de novo derrubaria ele, e os dois ficariam se derrubando.
+MAX_RELOGINS = 1
+CAIU_DE_NOVO = ("A sessão do Assyst caiu de novo — alguém entrou com a sua matrícula? "
+                "Parei aqui; o que faltou fica pendente.")
+# 02/12: gravação em que a sessão caiu NÃO é refeita (pode ter sido salva antes).
+CONFERIR = "a sessão caiu — confira no Assyst antes de tentar de novo"
+NAO_TENTADO = "não tentado (sessão caiu)"
 
 
 class ErroSessao(Exception):
@@ -42,6 +52,8 @@ class Sessao:
         self.chat_id = chat_id   # Telegram: de quem é o início agendado
         self._nav = None
         self._page = None
+        self.relogins = 0
+        self.parou = False   # caiu de novo: o resto da execução não é tentado
 
     def pagina(self):
         """A página logada. Abre o navegador e loga só na primeira chamada."""
@@ -51,6 +63,57 @@ class Sessao:
             if not _fazer_login_pw(self._page, self.matricula, self.senha, self.log):
                 raise ErroSessao("Falha no login do Assyst.")
         return self._page
+
+    def caiu(self) -> bool:
+        """A sessão caiu? Banner de logout OU tela de login sem ele. Olhar só
+        DEPOIS de uma falha (com a sessão viva não há tela de login). Nunca levanta."""
+        return self._page is not None and _tela_de_login_pw(self._page)
+
+    def relogar(self) -> bool:
+        """Loga de novo na MESMA página. False = já relogou nesta execução (ver
+        MAX_RELOGINS) ou o login falhou: quem chama para e avisa CAIU_DE_NOVO."""
+        if self._page is None or self.relogins >= MAX_RELOGINS:
+            self.parou = True
+            return False
+        self.relogins += 1
+        self.log("Sessão do Assyst caiu — fazendo login de novo...", "error")
+        try:
+            ok = bool(_fazer_login_pw(self._page, self.matricula, self.senha, self.log))
+        except Exception:
+            ok = False
+        self.parou = not ok
+        return ok
+
+    def recuperar(self) -> "bool | None":
+        """Chamar depois de UMA falha num item. None = não foi queda de sessão
+        (falha comum, segue como antes); True = caiu e relogou; False = caiu e
+        não deu para relogar (`parou` fica True: pare e marque NAO_TENTADO)."""
+        if self.parou:
+            return False
+        if not self.caiu():
+            return None
+        if self.relogar():
+            return True
+        self.log(CAIU_DE_NOVO, "error")
+        return False
+
+    def ler(self, fn):
+        """Leitura com recuperação (02/12): `fn()` devolve None na falha. Se a
+        sessão caiu, reloga e lê de novo UMA vez — ler duas vezes não estraga nada."""
+        if self.parou:
+            return None
+
+        def tentar():
+            try:
+                return fn(), None
+            except Exception as e:
+                return None, e
+        v, erro = tentar()
+        if v is None and self.recuperar():
+            v, erro = tentar()
+        if v is None and erro is not None:
+            raise erro
+        return v
 
     def fechar(self):
         if self._nav is not None:

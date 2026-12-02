@@ -92,3 +92,5 @@ Colunas: nome, fila.
 | Valney Maia Neto | 2N CATI Polo Juazeiro |
 | Victor Alison da Silva | 2N CATI FCB |
 | Victor Alison da Silva | 2N CATI TJ |
+| Filipe de Lima Silva | 2N CATI Polo Maracanaú |
+| Pedro Vitor Rocha da Silva | 2N CATI TJ |

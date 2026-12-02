@@ -36,6 +36,7 @@ FILA = "2N CATI FCB"
 INTERVALO_H = 5
 _CHAVE = "sentinela_iniciar"
 _CHECAGEM_S = 60
+_MAX_FALHAS_SEGUIDAS = 3   # 01/12: chamados seguidos sem abrir (e sem tela de login) -> para
 _PROGRAMADO = "Atendimento Programado"
 
 log = logging.getLogger("sentinela")
@@ -112,6 +113,7 @@ def _pegar_vez() -> dict | None:
             return None
         e["proxima"] = time.time() + INTERVALO_H * 3600
         e["rodando"] = True
+        e["progresso"] = "abrindo a fila"
         _gravar(con, e)
         return e
 
@@ -120,8 +122,19 @@ def _concluir(resumo: dict, avisados: dict) -> None:
     with db.transacao() as con:
         e = _ler(con)
         e.update({"rodando": False, "ultima": resumo["quando"], "resumo": resumo,
-                  "avisados": avisados})
+                  "avisados": avisados, "progresso": ""})
         _gravar(con, e)
+
+
+def _progresso(texto: str) -> None:
+    """Andamento da varredura para a página ("chamado 12 de 40"). Nunca levanta."""
+    try:
+        with db.transacao() as con:
+            e = _ler(con)
+            e["progresso"] = texto
+            _gravar(con, e)
+    except Exception:
+        log.exception("Sentinela: falha ao gravar o andamento")
 
 
 # --------------------------------------------------------------------------- #
@@ -161,10 +174,16 @@ def _quando(dt: datetime.datetime) -> str:
 # Varredura
 # --------------------------------------------------------------------------- #
 
-def varrer(page, matricula: str, registrar=None) -> dict:
+def varrer(sessao, matricula: str, registrar=None) -> dict:
     """Lê a fila e agenda os Programados. Devolve o resumo:
     {quando, fila, total, programados, agendados[], ja_agendados[], atrasados[],
-     sem_data[], erros[]}. `registrar(msg)` recebe o andamento."""
+     sem_data[], erros[]}. `registrar(msg)` recebe o andamento.
+
+    01/12 — sessão: chamado que não abre é ERRO (antes virava "histórico vazio" e
+    era pulado calado, e a limpeza do fim apagava Aguardando que nem foram lidos).
+    Se a sessão caiu, reloga UMA vez e relê o mesmo chamado (só leitura, seguro);
+    caindo de novo, ou com _MAX_FALHAS_SEGUIDAS chamados seguidos sem abrir, para."""
+    from services.agente.sessao import CAIU_DE_NOVO
     from services.agente import agendados
     from services.agente.ferramentas.verificacoes import _pausa_atual
     from services.fluxos.flow_minhafila_pw import ler_fila
@@ -177,7 +196,10 @@ def varrer(page, matricula: str, registrar=None) -> dict:
            "programados": 0, "agendados": [], "ja_agendados": [], "atrasados": [],
            "sem_data": [], "erros": []}
 
+    page = sessao.pagina()
     fila = ler_fila(page, flog, FILA)
+    if fila is None and sessao.caiu() and sessao.relogar():
+        fila = ler_fila(page, flog, FILA)
     if fila is None:
         res["erros"].append("não consegui abrir a fila")
         return res
@@ -191,12 +213,33 @@ def varrer(page, matricula: str, registrar=None) -> dict:
 
     pendentes = {t["chamado"]: t for t in agendados.listar(matricula)[0]
                  if t["status"] == agendados.PENDENTE}
-    for n, ref in enumerate(refs, 1):
+    def ler(ref):
         try:
-            historico = extrair_historico_chamado(page, ref, flog) or []
+            return extrair_historico_chamado(page, ref, flog)
         except Exception as e:
-            res["erros"].append(f"{ref}: {e}")
+            registrar(f"{ref}: {e}")
+            return None
+
+    seguidas = 0
+    for n, ref in enumerate(refs, 1):
+        _progresso(f"chamado {n} de {len(refs)}")
+        historico = ler(ref)
+        if historico is None and sessao.caiu():
+            if not sessao.relogar():
+                res["erros"].append(CAIU_DE_NOVO)
+                res["erros"].append(f"{len(refs) - n + 1} chamado(s) não lido(s).")
+                break
+            historico = ler(ref)
+        if historico is None:
+            seguidas += 1
+            res["erros"].append(f"{ref}: não abriu")
+            if seguidas >= _MAX_FALHAS_SEGUIDAS:
+                res["erros"].append(
+                    f"Parei: {seguidas} chamados seguidos não abriram; "
+                    f"{len(refs) - n} chamado(s) não lido(s).")
+                break
             continue
+        seguidas = 0
         pausa = _pausa_atual(historico)
         if not pausa or pausa[0] != _PROGRAMADO:
             continue
@@ -300,7 +343,7 @@ def _rodar_vez(e: dict) -> None:
     else:
         sessao = Sessao(matricula, senha, lambda m, t="info": None)
         try:
-            res = varrer(sessao.pagina(), matricula)
+            res = varrer(sessao, matricula)
         except Exception as ex:
             res = {"quando": datetime.datetime.now().strftime("%d/%m %H:%M"), "fila": FILA,
                    "total": 0, "programados": 0, "agendados": [], "ja_agendados": [],
