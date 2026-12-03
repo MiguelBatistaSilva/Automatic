@@ -104,12 +104,24 @@ def desligar() -> None:
         _gravar(con, e)
 
 
+def _sentry_rodando() -> bool:
+    """A página Sentry Mode usando o Assyst agora (trava em services/sentry)."""
+    try:
+        from services import sentry
+        v = sentry.vigia()
+        return bool(v.get("rodando")) and time.time() - v.get("desde", 0) < sentry._TRAVA_VELHA_S
+    except Exception:
+        return False
+
+
 def _pegar_vez() -> dict | None:
     """Marca a próxima varredura e devolve o estado, numa transação: dois
     backends (hot-reload) nunca varrem juntos."""
     with db.transacao() as con:
         e = _ler(con)
         if not e.get("ligado") or time.time() < e.get("proxima", 0):
+            return None
+        if _sentry_rodando():   # 02/12: mesma matrícula em 2 sessões derruba
             return None
         e["proxima"] = time.time() + INTERVALO_H * 3600
         e["rodando"] = True

@@ -19,6 +19,7 @@ from pages.sla import sla_page
 from pages.desmembramento import desmembramento_page
 from pages.atendimento import atendimento_page
 from pages.plantoes import plantoes_page
+from pages.sentry import sentry_page
 from pages.requisicao import requisicao_page
 from pages.configuracoes import configuracoes_page
 from pages.meus_fluxos import meus_fluxos_page
@@ -27,6 +28,7 @@ from pages.api_keys import api_keys_page
 from state.api_keys_state import ApiKeysState, ROTA as ROTA_API_KEYS
 from state.atendimento_state import AtendimentoState
 from state.plantoes_state import PlantoesState
+from state.sentry_state import SentryState
 from state.desmembramento_state import DesmembramentoState
 from state.kb_state import KBState
 from state.meus_fluxos_state import MeusFluxosState
@@ -68,6 +70,13 @@ def _vigiar_plantoes():
     iniciar_vigia()
 
 
+def _vigiar_sentry():
+    """Varredura automática da página Sentry Mode (services/sentry.py): só
+    monta a lista; corrigir é sempre pelo Fix selected."""
+    from services.sentry import iniciar_vigia
+    iniciar_vigia()
+
+
 def _retomar_bot():
     """Quem ligou o bot pela tela do Assistente: volta a ligar ao abrir o app."""
     from services import bot_processo
@@ -76,6 +85,7 @@ def _retomar_bot():
 
 app.register_lifespan_task(_vigiar_agendados)
 app.register_lifespan_task(_vigiar_sentinela)
+app.register_lifespan_task(_vigiar_sentry)
 app.register_lifespan_task(_vigiar_plantoes)
 app.register_lifespan_task(_retomar_bot)
 
@@ -96,6 +106,12 @@ app.add_page(
     route="/plantoes",
     title="Automatic — Plantões Judiciários",
     on_load=PlantoesState.carregar,
+)
+app.add_page(
+    sentry_page,
+    route="/sentry",
+    title="Automatic — Sentry Mode",
+    on_load=SentryState.carregar,
 )
 app.add_page(
     requisicao_page,

@@ -25,11 +25,12 @@ class NavItem:
 
 NAV_ITEMS: list[NavItem] = [
     NavItem("sparkles", "Assistente", "/"),
-    NavItem("file-plus", "Requisição de Serviço", "/requisicao"),
     NavItem("circle-play", "Iniciar Atendimento", "/atendimento"),
     NavItem("calendar-days", "Plantões Judiciários", "/plantoes"),
+    NavItem("shield", "Sentry Mode", "/sentry"),
     NavItem("copy", "Desmembramento", "/desmembramento"),
     NavItem("timer", "Análise de SLA", "/sla"),
+    NavItem("file-plus", "Requisição de Serviço", "/requisicao"),
     NavItem("history", "Meus fluxos", "/meus-fluxos"),
     NavItem("key-round", "Licenças", "/licencas"),
     NavItem("settings-2", "Configurações", "/configuracoes"),

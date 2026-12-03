@@ -586,7 +586,8 @@ _JS_NOMES_DO_DIALOGO = """sel => {
 
 
 def _preencher_item_b(page, log, prefixo, campo, valor: str,
-                      varios: list | None = None) -> bool:
+                      varios: list | None = None,
+                      nao_achado: list | None = None) -> bool:
     """Preenche 'Item B' — igual ao lookup comum, mas com uma rede de segurança
     especifica deste campo.
 
@@ -624,6 +625,12 @@ def _preencher_item_b(page, log, prefixo, campo, valor: str,
     eventos de teclado que o widget usa para reconhecer a busca por codigo
     exato. Tecla a tecla reproduz o que o usuario faz na mao e resolve direto,
     sem popup nenhum, exatamente como descrito por ele.
+
+    `nao_achado` (03/12, correção de chamado): passando uma lista, o tombo NAO
+    achado (ou com varios itens) NAO cai para IC NAO LOCALIZADO — fecha a busca,
+    poe o tombo na lista e devolve False sem digitar mais nada. Quem corrige um
+    chamado ja salvo nao ganha nada trocando vazio/IC por IC (e digitar depois
+    de fechar a busca travou o 2197799). A Requisicao nao passa: segue igual.
 
     Reusa os pedacos do `selecionar_lookup`/`_digitar_e_listar` (escolha de
     opcao, clique, confirmacao) em vez de duplicar aquele fluxo inteiro.
@@ -701,6 +708,7 @@ def _preencher_item_b(page, log, prefixo, campo, valor: str,
             log(f"{campo.rotulo}: {gravado}", "success")
             return True
 
+        rede = "" if nao_achado is not None else f" e usando '{_ITEM_B_NAO_LOCALIZADO}'"
         candidatos = []
         if valor.startswith("*"):
             try:
@@ -713,17 +721,18 @@ def _preencher_item_b(page, log, prefixo, campo, valor: str,
             if varios is not None:
                 varios.extend(candidatos)
             log(f"'{campo.rotulo}': o tombo {valor.lstrip('*')} tem {len(candidatos)} "
-                f"itens no Assyst ({', '.join(candidatos)}); fechando e usando "
-                f"'{_ITEM_B_NAO_LOCALIZADO}'.", "info")
+                f"itens no Assyst ({', '.join(candidatos)}); fechando{rede}.", "info")
         else:
             log(f"'{campo.rotulo}': {valor!r} nao foi localizado (dialogo com "
-                f"resultsCount={contagem!r}); fechando e usando "
-                f"'{_ITEM_B_NAO_LOCALIZADO}'.", "info")
+                f"resultsCount={contagem!r}); fechando{rede}.", "info")
         try:
             page.locator(sel_cancelar).click(timeout=5000)
         except Exception as e:
             log(f"Nao consegui fechar o dialogo de busca do '{campo.rotulo}': {e}",
                 "error")
+            return False
+        if nao_achado is not None:
+            nao_achado.append(valor.lstrip("*"))
             return False
         return selecionar_lookup(page, log, prefixo, campo, _ITEM_B_NAO_LOCALIZADO)
 

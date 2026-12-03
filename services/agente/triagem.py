@@ -29,6 +29,7 @@ SINAL_VARIOS = "vários equipamentos: vai precisar desmembrar (um filho por tomb
 IC_NAO_LOCALIZADO = "IC NÃO LOCALIZADO"
 _EXTERNO = "externo"
 _DOMINANTE = 0.75   # 75% dos chamados da seção no mesmo edifício = sugere
+_MINIMO = 3         # 02/12: abaixo disso a sugestão pede confirmação
 
 
 def _chave(s: str) -> str:
@@ -84,7 +85,10 @@ def sugerir_edificio(secao: str, grupo: str = "", atual: str = "", fila: str = "
     if cont:
         topo, n = cont.most_common(1)[0]
         if n / total >= _DOMINANTE:
-            r.sugerido, r.motivo = topo, f"{n} de {total} chamados da seção"
+            # 02/12: com menos de _MINIMO chamados é palpite — sugere, mas
+            # pede confirmação (Castiel e Sentry Mode não corrigem sozinhos).
+            pouco = "; poucos chamados, confirme" if n < _MINIMO else ""
+            r.sugerido, r.motivo = topo, f"{n} de {total} chamados da seção{pouco}"
             return r
     # Seção ambígua (ou nova): a cidade desempata — primeiro a do nome da
     # seção, depois a da fila (um Polo atende várias comarcas). O Fórum da
@@ -113,6 +117,157 @@ def _foruns(cidade: str) -> list[str]:
 
 
 # --------------------------------------------------------------------------- #
+# Edifício pela descrição (03/12)
+# --------------------------------------------------------------------------- #
+#
+# O Edifício é ONDE o atendimento acontece, não onde a pessoa trabalha: muito
+# chamado chega na 2N CATI FCB pela seção (ex.: Sede) e o evento é no FCB. A
+# descrição diz o lugar. Só regra, sem IA (decisão dele, 03/12): os nomes do
+# catálogo (edificios.md) viram padrões — nome inteiro, a parte que distingue
+# ("Clóvis Beviláqua", "Fórum de Sobral", "NAC Sobral", "16ª Unidade do JECC") e
+# a sigla, se for única (FCB). Cidade sozinha NÃO conta ("Sobral" pode ser de
+# onde a pessoa é). Apelidos fixos em _APELIDOS: acrescente aqui o que faltar.
+# Quem usa (Sentry Mode) NÃO corrige sozinho pelo que achar aqui: pede confirmação.
+
+_PALAVRAS_VAZIAS = {"da", "de", "do", "das", "dos", "e"}
+# Apelidos que o catálogo não gera sozinho. Chave = nome no catálogo; valores
+# em minúsculas sem acento (comparados com _chave do texto).
+_APELIDOS: dict[str, list[str]] = {
+    "Fórum Clóvis Beviláqua": ["forum clovis", "clovis bevilaqua", "clovis bevilacqua",
+                               "forum de fortaleza",
+                               "teletrabalho"],   # 03/12: sempre resolvido no FCB
+    "Sede Judiciária": ["sede judiciaria", "sede do tj", "sede do tjce", "sede do tribunal",
+                        "predio sede", "palacio da justica"],
+    "Fórum das Turmas Recursais - Tribunal do Povo": ["turmas recursais", "tribunal do povo"],
+    "Juizado da Violência Doméstica e Familiar Contra a Mulher de Fortaleza": [
+        "juizado da violencia domestica", "juizado da mulher", "jvdfm"],
+    "Arena Castelão": ["castelao"],
+    "Depósito Galpão BR": ["galpao br", "deposito galpao", "galpao da br"],
+}
+_SEM_PADRAO = {"externo"}
+FCB = "Fórum Clóvis Beviláqua"
+# 03/12: sinalização do FCB por cor de setor ("setor: azul", "setor verde").
+_RE_SETOR_FCB = re.compile(
+    r"\bsetor\s*:?\s*(?:azul|verde|amarelo|vermelho|laranja|lilas|roxo|rosa|branco|"
+    r"cinza|marrom|bege|dourado|prata)\b")
+# 03/12: "TJ"/"TJCE" sozinho = Sede Judiciária; não vale em e-mail/site (@tjce.jus.br).
+SEDE = "Sede Judiciária"
+_RE_TJ = re.compile(r"(?<![\w@.])tj(?:ce)?(?![\w@])(?!\.\w)")
+
+
+def _norm(texto: str) -> str:
+    """_chave + ordinais iguais: 16º/16ª/16o/16 ° -> 16a."""
+    k = _chave(texto).replace("º", "a").replace("ª", "a").replace("°", "a")
+    return re.sub(r"\b(\d+)\s*[ao]\b", r"\1a", k)
+
+
+def _sigla(nome: str) -> str:
+    """Sigla do nome (Fórum Clóvis Beviláqua -> FCB). Fóruns de comarca e NACs
+    não têm: 'FCB' seria também Fórum da Comarca de Barbalha."""
+    k = _chave(nome)
+    if k.startswith(("forum da comarca", "nac ")) or k[:1].isdigit():
+        return ""
+    palavras = [w for w in re.split(r"[\s\-–]+", nome.split(" - ")[0])
+                if w and _chave(w) not in _PALAVRAS_VAZIAS]
+    return "".join(w[0] for w in palavras).upper() if len(palavras) >= 3 else ""
+
+
+def _padroes_edificio(nome: str) -> list[str]:
+    """Trechos (já em _chave) que, achados na descrição, apontam este edifício."""
+    k = _norm(nome)
+    pads = {k}
+    pads.update(_APELIDOS.get(nome, []))
+    m = re.match(r"forum da comarca (?:vinculada )?de (.+)$", k)
+    if m:
+        c = m[1]
+        pads.update({f"forum de {c}", f"forum da comarca de {c}", f"comarca de {c}",
+                     f"forum da comarca vinculada de {c}", f"forum {c}"})
+    m = re.match(r"nac (.+?) - ", k)
+    if m:
+        c = m[1]
+        pads.update({f"nac {c}", f"nac de {c}", f"nac - {c}",
+                     f"nucleo de audiencia de custodia de {c}",
+                     f"audiencia de custodia de {c}"})
+    m = re.match(r"(\d+)a unidade do jecc", k)
+    if m:
+        n = m[1]
+        pads.update({f"{n}a unidade do jecc", f"{n}o jecc", f"{n}a jecc", f"{n} jecc",
+                     f"{n}a unidade do juizado especial", f"{n} unidade do jecc",
+                     f"{n}a ujecc", f"{n} ujecc"})
+        bairro = k.split(" - ", 1)[1] if " - " in k else ""
+        if bairro:
+            pads.add(f"jecc {bairro}")
+            pads.add(f"jecc da {bairro}")
+            pads.add(f"jecc do {bairro}")
+    return sorted(pads)
+
+
+_cache_padroes: tuple | None = None
+
+
+def _todos_padroes() -> tuple[list[tuple[re.Pattern, str]], dict[str, str]]:
+    """([(regex do trecho, edifício)], {sigla: edifício}) do catálogo atual."""
+    global _cache_padroes
+    nomes = [n for n in referencia.nomes_edificios() if _chave(n) not in _SEM_PADRAO]
+    if _cache_padroes and _cache_padroes[0] == nomes:
+        return _cache_padroes[1], _cache_padroes[2]
+    trechos = [(re.compile(r"(?<!\w)" + re.escape(p) + r"(?!\w)"), n)
+               for n in nomes for p in _padroes_edificio(n)]
+    siglas: dict[str, list[str]] = {}
+    for n in nomes:
+        sg = _sigla(n)
+        if sg:
+            siglas.setdefault(sg, []).append(n)
+    unicas = {sg: ns[0] for sg, ns in siglas.items() if len(ns) == 1}
+    _cache_padroes = (nomes, trechos, unicas)
+    return trechos, unicas
+
+
+def edificios_no_texto(texto: str) -> dict[str, str]:
+    """{edifício: trecho achado} dos edifícios que o texto cita."""
+    if not texto:
+        return {}
+    trechos, siglas = _todos_padroes()
+    k = _norm(texto)
+    achou: dict[str, str] = {}
+    for rx, nome in trechos:
+        m = rx.search(k)
+        if m and (nome not in achou or len(m[0]) > len(achou[nome])):
+            achou[nome] = m[0]
+    for m in re.finditer(r"\b[a-z]{3,8}\b", k):   # sigla: FCB ou fcb
+        nome = siglas.get(m[0].upper())
+        if nome and nome not in achou:
+            achou[nome] = m[0]
+    m = _RE_SETOR_FCB.search(k)
+    if m and FCB not in achou:
+        achou[FCB] = m[0]
+    m = _RE_TJ.search(k)
+    if m and not achou:   # genérico ("servidor do TJ"): só vale sozinho
+        achou[SEDE] = m[0]
+    return achou
+
+
+def vara_de_fortaleza(secao: str) -> bool:
+    """03/12: seção 'Vara ... da Comarca de Fortaleza' (quase sempre no FCB,
+    mas a pessoa pode pedir atendimento fora: só serve para confirmar)."""
+    k = _norm(secao)
+    return "vara" in k and "comarca de fortaleza" in k
+
+
+def edificio_da_descricao(local: str, pedido: str) -> tuple[str, str]:
+    """(edifício, trecho) quando a descrição aponta UM edifício; senão ("", "").
+    A linha 'Local:' manda; sem ela, o pedido inteiro (sem o bloco de dados
+    pessoais: a lotação da pessoa não é onde o atendimento acontece)."""
+    for texto in (local, pedido):
+        achou = edificios_no_texto(texto)
+        if len(achou) == 1:
+            return next(iter(achou.items()))
+        if achou:
+            return "", ""   # cita mais de um: não decide
+    return "", ""
+
+
+# --------------------------------------------------------------------------- #
 # Item B (tombo)
 # --------------------------------------------------------------------------- #
 
@@ -121,7 +276,8 @@ def _foruns(cidade: str) -> list[str]:
 # telefone, matrícula ou CPF.
 _RE_GATILHO = re.compile(r"tomb\w*|patrim\w*|\bpat\b\.?|\*(?=\d)", re.I)
 # Ponto final logo depois ("Tombo 123456.") vale; ponto entre dígitos não (CPF, data).
-_RE_NUMERO = re.compile(r"(?<![\d\-/])(?<!\d\.)\d{5,7}(?![\d\-/])(?!\.\d)")
+# 03/12: zeros à esquerda caem ("0000307680" -> 307680).
+_RE_NUMERO = re.compile(r"(?<![\d\-/])(?<!\d\.)0*(\d{5,7})(?![\d\-/])(?!\.\d)")
 _RE_CORTE = re.compile(r"[.;:]\s+[A-Za-zÀ-ú]|\n\s*\n")
 
 

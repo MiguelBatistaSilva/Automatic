@@ -11,8 +11,9 @@ Reconhecimento em simulação (30/10, S2503433, nada salvo):
     haver mais de um formulário no DOM: vale o que tem o Edifício VISÍVEL.
   - ITEM B: com o Produto B em "A ser definido", o '*tombo' NÃO acha nada
     (a busca fica presa a esse Produto). Limpando o Produto B antes (o Item B
-    vai junto), '*332154' resolveu sozinho. Não achou -> IC NÃO LOCALIZADO,
-    a mesma rede do fluxo de Requisição.
+    vai junto), '*332154' resolveu sozinho. Não achou (ou vários itens) ->
+    03/12: NÃO cai para IC NÃO LOCALIZADO; recarrega sem salvar, mantém o Item
+    B atual e avisa (o Edifício, se pedido, é corrigido sozinho).
   - EDIFÍCIO por último: trocar Produto apaga o Item e, segundo o usuário,
     pode devolver o Edifício para "Por definir". Hoje o Produto não é mexido,
     mas a ordem já fica certa.
@@ -75,6 +76,10 @@ def _e_item_de_verdade(valor: str) -> bool:
     return bool(v) and v.upper() != _ITEM_B_NAO_LOCALIZADO
 
 
+class _ItemBNaoAchado(Exception):
+    """O tombo não foi achado (ou tem vários itens): o Item B fica como está."""
+
+
 def _preencher(page, log, prefixo, edificio: str, item_b: str,
                avisos: list | None = None) -> dict:
     """Preenche o que precisa. Devolve {campo: (antes, depois)} do que mudou;
@@ -90,18 +95,16 @@ def _preencher(page, log, prefixo, edificio: str, item_b: str,
             if item_b.startswith("*"):
                 _limpar_produto_b(page, log, prefixo)
             varios: list[str] = []
-            if not _preencher_item_b(page, log, prefixo, campo, item_b, varios):
-                raise RuntimeError(f"o Item B não aceitou {item_b!r}")
-            depois = _valor_de(page, prefixo, campo)
-            tombo = item_b.lstrip("*")
-            atual = antes or "vazio"
-            # 12/11 (decisões dele): o tombo NÃO achado não troca um item de
-            # verdade por IC NÃO LOCALIZADO, e o tombo com VÁRIOS itens no
-            # Assyst não troca nada: mantém o atual e avisa (com os itens, para
-            # escolher na mão). Os campos já foram mexidos na tela: quem chama
-            # recarrega sem salvar.
-            if item_b.startswith("*") and not _e_item_de_verdade(depois) and (
-                    varios or _e_item_de_verdade(antes)):
+            nao_achado: list[str] = []
+            if not _preencher_item_b(page, log, prefixo, campo, item_b, varios, nao_achado):
+                if not nao_achado:
+                    raise RuntimeError(f"o Item B não aceitou {item_b!r}")
+                # 03/12 (decisão dele): tombo não achado ou com VÁRIOS itens no
+                # Assyst não troca nada — nem por IC NÃO LOCALIZADO. Mantém o
+                # Item B atual e avisa; quem chama recarrega sem salvar (o
+                # Produto B foi limpo) e, se houver, corrige só o Edifício.
+                tombo = item_b.lstrip("*")
+                atual = antes or "vazio"
                 if varios:
                     msg = (f"tombo {tombo} tem {len(varios)} itens no Assyst "
                            f"({', '.join(varios)}): escolha na mão; mantive o "
@@ -109,21 +112,11 @@ def _preencher(page, log, prefixo, edificio: str, item_b: str,
                 else:
                     msg = (f"tombo {tombo} não localizado no Assyst; mantive o "
                            f"Item B atual ({atual})")
-                if avisos is not None:
-                    avisos.append(msg)
-                if edificio and _e_item_de_verdade(antes):
-                    raise RuntimeError(msg + " e não corrigi o Edifício")
-                if not edificio:
-                    log(msg[0].upper() + msg[1:] + ".", "info")
-                    return {}
-                # Com Edifício a corrigir e o Item B vazio/IC (caminho do
-                # Assistente): segue com IC NÃO LOCALIZADO, como antes, e avisa.
-            # Tombo não localizado e já estava IC NÃO LOCALIZADO: o valor é
-            # válido, não há o que salvar.
+                log(msg[0].upper() + msg[1:] + ".", "info")
+                raise _ItemBNaoAchado(msg)
+            depois = _valor_de(page, prefixo, campo)
             if depois != antes:
                 mudou["Item B"] = (antes, depois)
-            else:
-                log(f"Tombo {item_b} não localizado; Item B continua {antes}.", "info")
     if edificio:
         campo = POR_CHAVE["edificio"]
         antes = _valor_de(page, prefixo, campo)
@@ -158,7 +151,19 @@ def corrigir_chamado(page, log, numero: str, edificio: str = "", item_b: str = "
 
     avisos: list[str] = []
     try:
-        info["mudou"] = _preencher(page, log, prefixo, edificio, item_b, avisos)
+        try:
+            info["mudou"] = _preencher(page, log, prefixo, edificio, item_b, avisos)
+        except _ItemBNaoAchado as e:
+            avisos.append(str(e))
+            page.reload()  # descarta o Produto B limpo e a busca fechada
+            _aguardar_pagina_assentar(page)
+            info["mudou"] = {}
+            if edificio:   # o Edifício ainda vale: corrige só ele
+                prefixo = _prefixo(page)
+                if not prefixo:
+                    return False, {**info, "aviso": "; ".join(avisos),
+                                   "erro": "a tela do chamado não recarregou os campos"}
+                info["mudou"] = _preencher(page, log, prefixo, edificio, "", avisos)
     except RuntimeError as e:
         page.reload()  # descarta o que ficou pela metade
         _aguardar_pagina_assentar(page)
