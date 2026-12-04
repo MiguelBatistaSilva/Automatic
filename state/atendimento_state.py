@@ -42,6 +42,8 @@ _ACOMPANHAR_MAX_S = 60 * 60  # teto de segurança
 
 class AtendimentoState(rx.State):
     agenda: list[AgendaItem] = []
+    # 04/12: contagem ao lado de "Agenda"
+    n_agendados: int = 0    # ainda vão iniciar (pendentes/aguardando/executando)
     # Modo Sentinela (13/11): services/agente/sentinela.py
     sentinela_ligado: bool = False
     sentinela_rodando: bool = False
@@ -53,6 +55,7 @@ class AtendimentoState(rx.State):
         pendentes, encerrados = agendados.listar(credenciais._ler_matricula())
         self.agenda = [AgendaItem(t["id"], t["chamado"], t["afetado"], t["quando"], t["status"], t["detalhe"])
                        for t in pendentes + encerrados]
+        self.n_agendados = len(pendentes)
 
     def _ler_sentinela(self) -> None:
         from datetime import datetime as _dt

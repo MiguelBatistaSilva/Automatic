@@ -78,7 +78,17 @@ def atendimento_page() -> rx.Component:
             color="#6B7280",
         ),
         rx.hstack(
-            rx.text("Agenda", weight="bold"),
+            rx.hstack(   # 04/12: contagem dos que ainda vão iniciar
+                rx.text("Agenda", weight="bold"),
+                rx.badge(
+                    rx.cond(AtendimentoState.n_agendados == 1, "1 agendado",
+                            f"{AtendimentoState.n_agendados} agendados"),
+                    color_scheme="blue",
+                    variant="soft",
+                ),
+                spacing="2",
+                align="center",
+            ),
             rx.hstack(
                 rx.button(
                     rx.icon("shield", size=16),
