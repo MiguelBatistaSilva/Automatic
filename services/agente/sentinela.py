@@ -311,7 +311,7 @@ def mensagem(res: dict, avisar: dict, proxima: str) -> str:
     """O resumo do Telegram. '' = nada novo para dizer."""
     if not any(avisar.values()):
         return ""
-    linhas = [f"🛡️ Sentinela · {res['fila']} · {res['quando']}"]
+    linhas = [f"🛡️ Sentry Mode · {res['quando']}"]
     if avisar["agendados"]:
         linhas.append("")
         linhas.append("📅 Agendados para iniciar:")

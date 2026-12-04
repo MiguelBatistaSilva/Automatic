@@ -154,7 +154,7 @@ def pegar(auto: bool = False, varredura: bool = True) -> str:
         if auto and (not v.get("ligado") or agora < v.get("proxima", 0)):
             return "fora da hora"
         if _sentinela_rodando():
-            return "O Sentinela do Iniciar Atendimento está varrendo; tente em alguns minutos."
+            return "O Sentry Mode do Iniciar Atendimento está varrendo; tente em alguns minutos."
         v.update({"rodando": True, "desde": agora, "auto": auto})
         if varredura and v.get("ligado"):
             v["proxima"] = agora + INTERVALO_MIN * 60
@@ -220,33 +220,67 @@ def _rodar_auto(v: dict) -> None:
         soltar()
 
 
-_ligado = False
+_thread: threading.Thread | None = None
 _lock = threading.Lock()
+_batida = 0.0   # 04/12: última volta do laço (a página vê se o vigia está vivo)
 
 
-def iniciar_vigia() -> None:
-    """Liga o laço da automática neste processo, uma vez só (thread própria: o
-    Playwright sync se prende à thread que o abriu)."""
-    global _ligado
+def _anotar(motivo: str) -> None:
+    """04/12: por que a automática não começou nesta checagem ("" = começou ou
+    não era a hora). A página mostra quando a varredura atrasa. Nunca levanta."""
+    try:
+        with db.transacao() as con:
+            v = _ler_json(_CHAVE_VIGIA)
+            if v.get("motivo", "") != motivo:
+                v["motivo"] = motivo
+                _gravar_json(con, _CHAVE_VIGIA, v)
+    except Exception:
+        log.exception("Sentry: falha ao anotar o motivo")
+
+
+def vigia_vivo() -> bool:
+    """O laço deu a volta há pouco (no meio de uma varredura, até a trava velha)."""
+    if _thread is None or not _thread.is_alive():
+        return False
+    limite = _TRAVA_VELHA_S if vigia().get("rodando") else 3 * _CHECAGEM_S
+    return time.time() - _batida < limite
+
+
+def iniciar_vigia() -> bool:
+    """Liga o laço da automática neste processo (thread própria: o Playwright
+    sync se prende à thread que o abriu). 04/12: se o laço morreu ou travou,
+    liga outro — a página chama ao abrir, no Refresh e ao ligar o botão.
+    True = (re)ligou agora."""
+    global _thread, _batida
     with _lock:
-        if _ligado:
-            return
-        _ligado = True
+        if _thread is not None and vigia_vivo():
+            return False
+        primeira = _thread is None
 
-    def laco():
-        try:   # execução que caiu no meio (app fechado) não trava para sempre
-            soltar()
-        except Exception:
-            log.exception("Sentry: falha ao limpar a trava")
-        while True:
-            try:
-                if pegar(auto=True) == "":
-                    _rodar_auto(vigia())
-            except Exception:
-                log.exception("Falha na varredura automática do Sentry")
-            time.sleep(_CHECAGEM_S)
+        def laco():
+            global _batida
+            if primeira:   # execução que caiu no meio (app fechado) não trava para sempre
+                try:
+                    soltar()
+                except Exception:
+                    log.exception("Sentry: falha ao limpar a trava")
+            eu = threading.current_thread()
+            while _thread is eu:   # religado: o laço velho (se destravar) sai
+                _batida = time.time()
+                try:
+                    motivo = pegar(auto=True)
+                    _anotar("" if motivo in ("", "fora da hora") else motivo)
+                    if motivo == "":
+                        _rodar_auto(vigia())
+                except Exception as e:
+                    log.exception("Falha na varredura automática do Sentry")
+                    _anotar(f"erro no vigia: {e}")
+                time.sleep(_CHECAGEM_S)
 
-    threading.Thread(target=laco, daemon=True, name="sentry").start()
+        _batida = time.time()
+        _thread = threading.Thread(target=laco, daemon=True, name="sentry")
+        _thread.start()
+        return not primeira
 
 
 # --------------------------------------------------------------------------- #

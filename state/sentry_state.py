@@ -54,6 +54,7 @@ class SentryState(FlowRunnerState, rx.State):  # mixin + rx.State: logs/rodando 
     auto_info: str = ""
     vai_comecar: bool = False   # ligado e na hora: o vigia pega em até 1 min
     _ronda: str = ""
+    _religou: bool = False   # 04/12: o carregar achou o vigia morto e religou
 
     def _ler(self) -> None:
         v = sentry.vigia()
@@ -84,13 +85,20 @@ class SentryState(FlowRunnerState, rx.State):  # mixin + rx.State: logs/rodando 
             auto = " (automática)" if d.get("auto") else ""
             self.info = (f"Última varredura {d['quando']}{auto}: {d.get('total', 0)} "
                          f"chamado(s), {len(self.linhas)} com correção{erros}.")
+        atraso = time.time() - v.get("proxima", 0)
         if self.ocupado and v.get("auto"):
             self.info = f"Varrendo a fila {sentry.FILA}... ({self.info})"
+        elif self.vai_comecar and atraso > 120:   # 04/12: diz por que não começou
+            motivo = v.get("motivo") or (
+                "vigia parado; religuei agora" if self._religou else
+                "vigia sem resposta" if not sentry.vigia_vivo() else "aguardando")
+            self.info = f"Sentry Mode atrasado: {motivo}. ({self.info})"
         elif self.vai_comecar:
             self.info = f"A varredura começa em até 1 min. ({self.info})"
 
     @rx.event
     def carregar(self):
+        self._religou = sentry.iniciar_vigia()   # 04/12: vigia morto/travado volta
         self._ler()
         if self.ocupado or self.vai_comecar:
             return SentryState.acompanhar
@@ -121,6 +129,7 @@ class SentryState(FlowRunnerState, rx.State):  # mixin + rx.State: logs/rodando 
         if not matricula:
             return rx.toast.error("Cadastre suas credenciais primeiro.")
         sentry.ligar(matricula)
+        sentry.iniciar_vigia()
         self._ler()
         return [rx.toast.success("Sentry Mode ligado."), SentryState.acompanhar]
 
