@@ -247,11 +247,11 @@ def edificios_no_texto(texto: str) -> dict[str, str]:
     return achou
 
 
-def vara_de_fortaleza(secao: str) -> bool:
-    """03/12: seção 'Vara ... da Comarca de Fortaleza' (quase sempre no FCB,
-    mas a pessoa pode pedir atendimento fora: só serve para confirmar)."""
-    k = _norm(secao)
-    return "vara" in k and "comarca de fortaleza" in k
+def secao_de_fortaleza(secao: str) -> bool:
+    """Seção '... da Comarca de Fortaleza' (quase sempre no FCB, mas a pessoa
+    pode pedir atendimento fora: só serve para confirmar). 03/12 só varas;
+    07/12 qualquer seção (ex.: Gerência de Administração, R2538517)."""
+    return "comarca de fortaleza" in _norm(secao)
 
 
 def edificio_da_descricao(local: str, pedido: str) -> tuple[str, str]:

@@ -9,7 +9,9 @@ Primeira parte do "vigia chefe" (decisões dele, 02/12):
 
 O que entra na lista é só o que tem resposta CERTA — as mesmas regras do
 Castiel (verificacoes._antes_corrigir):
-  - Edifício "Por definir" com sugestão da triagem que não pede confirmação;
+  - Edifício "Por definir" com sugestão da triagem que não pede confirmação
+    (07/12: a que pede confirmação e seção da Comarca de Fortaleza entram como
+    "confira", fora do Select all);
   - Item B vazio ou IC NÃO LOCALIZADO com UM tombo na descrição (-> *tombo).
 A correção é o mesmo laço do Castiel (verificacoes._executar_correcoes): relê a
 tela antes de gravar, não mexe no que já está certo, recupera queda de sessão
@@ -302,7 +304,7 @@ def propor(f, tombo_nao_achado: str = "") -> "Proposta | None":
     from services.agente.ferramentas.verificacoes import item_b_a_corrigir
     from services.agente.triagem import triar_ficha
 
-    from services.agente.triagem import FCB, edificio_da_descricao, vara_de_fortaleza
+    from services.agente.triagem import FCB, edificio_da_descricao, secao_de_fortaleza
 
     t = triar_ficha(f)
     e, b = t.edificio, t.item_b
@@ -324,9 +326,13 @@ def propor(f, tombo_nao_achado: str = "") -> "Proposta | None":
         elif certo:
             p.edificio_novo = certo
             motivos.append(f"Edifício: {e.motivo}")
-        elif vara_de_fortaleza(f.secao):   # 03/12: pode ser fora do FCB, confira
+        elif e.sugerido:   # 07/12: sugestão incerta ("confirme") aparece para conferir
+            p.edificio_novo, p.confirmar = e.sugerido, True
+            motivos.append(f"Edifício: {e.motivo.replace('; confirme', '').replace(', confirme', '')}"
+                           " — confira")
+        elif secao_de_fortaleza(f.secao):   # 03/12 varas; 07/12 qualquer seção
             p.edificio_novo, p.confirmar = FCB, True
-            motivos.append("Edifício: seção é vara da Comarca de Fortaleza; "
+            motivos.append("Edifício: seção da Comarca de Fortaleza; "
                            "descrição não diz o local — confira")
     if item_b_a_corrigir(b) and b.sugerido != tombo_nao_achado:
         p.item_b_novo = b.sugerido
