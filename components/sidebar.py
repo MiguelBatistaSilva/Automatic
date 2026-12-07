@@ -30,6 +30,7 @@ NAV_ITEMS: list[NavItem] = [
     NavItem("shield", "Sentry Mode", "/sentry"),
     NavItem("copy", "Desmembramento", "/desmembramento"),
     NavItem("timer", "Análise de SLA", "/sla"),
+    NavItem("network", "Active Directory", "/active-directory"),
     NavItem("file-plus", "Requisição de Serviço", "/requisicao"),
     NavItem("history", "Meus fluxos", "/meus-fluxos"),
     NavItem("key-round", "Licenças", "/licencas"),

@@ -1,0 +1,178 @@
+"""
+services/active_directory.py — Máquinas do Active Directory pelo tombo (07/12).
+
+O que a equipe faz no AD: máquina que não tem mais aquele nome é EXCLUÍDA ou
+MOVIDA para a OU "Maquinas Desabilitadas"; às vezes também se move para outra
+OU (FORUM / Estacoes, Juizes Capital) — ver DESTINOS. Esta é a parte que fala com o AD;
+a tela é pages/active_directory.py (back-end em state/active_directory_state.py).
+
+Como fala com o AD: pelo módulo ActiveDirectory do PowerShell (RSAT), com o
+login do Windows de quem abriu o app — o AD só deixa o que a conta pode. O
+hostname é prefixo do setor + tombo (ex.: FCB13CRIM265550), então a busca é
+pelo tombo no nome. Os parâmetros vão ao PowerShell por variável de ambiente
+(JSON), nunca colados no script; o tombo só passa se for só dígitos.
+
+Toda alteração fica no banco (tabela ad_registro): quem, quando, o quê, resultado.
+"""
+
+import base64
+import dataclasses
+import getpass
+import json
+import os
+import re
+import subprocess
+
+from services.dados import db
+
+OU_DESABILITADAS = "OU=Maquinas Desabilitadas,DC=tj,DC=ce,DC=gov,DC=br"
+
+# 07/12: para onde a página deixa mover (chave → OU). As de juiz ficam na
+# Estacoes DENTRO de Juizes Capital (é onde estão as que já existem).
+DESTINOS: dict[str, str] = {
+    "desabilitadas": OU_DESABILITADAS,
+    "forum": "OU=Estacoes,OU=FORUM,DC=tj,DC=ce,DC=gov,DC=br",
+    "juizes_capital": "OU=Estacoes,OU=Juizes Capital,OU=FORUM,DC=tj,DC=ce,DC=gov,DC=br",
+}
+_TIMEOUT_S = 120
+
+
+@dataclasses.dataclass
+class Maquina:
+    tombo: str
+    nome: str
+    dn: str
+    ou: str             # caminho legível: "FORUM / Estacoes"
+    so: str
+    ultimo_logon: str   # dd/mm/aaaa hh:mm (atrasa até ~14 dias no AD)
+    ativa: bool
+    desabilitada: bool  # já está na OU Maquinas Desabilitadas
+
+
+class ErroAD(Exception):
+    pass
+
+
+def _ou_legivel(dn: str) -> str:
+    """CN=X,OU=Estacoes,OU=FORUM,DC=... → "FORUM / Estacoes"."""
+    ous = [p[3:] for p in re.split(r"(?<!\\),", dn) if p.upper().startswith("OU=")]
+    return " / ".join(reversed(ous)) or "(raiz)"
+
+
+def _powershell(script: str, params: dict) -> str:
+    cabeca = ("$ErrorActionPreference = 'Stop'\n"
+              "[Console]::OutputEncoding = [Text.Encoding]::UTF8\n"
+              "try {\n"
+              "  Import-Module ActiveDirectory\n"
+              "  $p = $env:AD_PARAMS | ConvertFrom-Json\n")
+    rodape = ("\n} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }\n")
+    codigo = base64.b64encode((cabeca + script + rodape).encode("utf-16-le")).decode()
+    env = dict(os.environ, AD_PARAMS=json.dumps(params))
+    try:
+        r = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", codigo],
+            capture_output=True, env=env, timeout=_TIMEOUT_S,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except FileNotFoundError:
+        raise ErroAD("PowerShell não encontrado nesta máquina.")
+    except subprocess.TimeoutExpired:
+        raise ErroAD(f"O AD não respondeu em {_TIMEOUT_S} s.")
+    if r.returncode != 0:
+        msg = r.stderr.decode("utf-8", "replace").strip() or "erro sem mensagem"
+        if "ActiveDirectory" in msg and "module" in msg.lower():
+            msg = "Módulo ActiveDirectory (RSAT) não instalado nesta máquina."
+        raise ErroAD(msg.splitlines()[-1] if msg else msg)
+    return r.stdout.decode("utf-8", "replace").strip()
+
+
+_SCRIPT_BUSCA = r"""
+  $r = foreach ($t in $p.tombos) {
+    Get-ADComputer -Filter "Name -like '*$t*'" -Properties OperatingSystem,LastLogonDate |
+      ForEach-Object {
+        [pscustomobject]@{
+          tombo = $t; nome = $_.Name; dn = $_.DistinguishedName
+          so = [string]$_.OperatingSystem; ativa = [bool]$_.Enabled
+          logon = $(if ($_.LastLogonDate) { $_.LastLogonDate.ToString('dd/MM/yyyy HH:mm') } else { '' })
+        }
+      }
+  }
+  ConvertTo-Json -InputObject @($r) -Compress -Depth 3
+"""
+
+
+def tombos_do_texto(texto: str) -> list[str]:
+    """Números do texto colado (um por linha, vírgula, espaço...), sem repetir."""
+    vistos: list[str] = []
+    for t in re.findall(r"\d{4,}", texto or ""):
+        if t not in vistos:
+            vistos.append(t)
+    return vistos
+
+
+def buscar(tombos: list[str]) -> tuple[list[Maquina], list[str]]:
+    """Máquinas cujo nome contém cada tombo. Devolve (máquinas, tombos sem máquina)."""
+    tombos = [t for t in tombos if t.isdigit()]
+    if not tombos:
+        return [], []
+    saida = _powershell(_SCRIPT_BUSCA, {"tombos": tombos})
+    dados = [d for d in (json.loads(saida) if saida else []) if d]
+    maquinas = [
+        Maquina(tombo=str(d["tombo"]), nome=d["nome"], dn=d["dn"], ou=_ou_legivel(d["dn"]),
+                so=d.get("so") or "", ultimo_logon=d.get("logon") or "",
+                ativa=bool(d.get("ativa")),
+                desabilitada=d["dn"].lower().endswith("," + OU_DESABILITADAS.lower()))
+        for d in dados
+    ]
+    achados = {m.tombo for m in maquinas}
+    return maquinas, [t for t in tombos if t not in achados]
+
+
+_SCRIPT_ACAO = r"""
+  $c = Get-ADComputer -Identity $p.dn
+  if ($p.acao -eq 'mover') {
+    Move-ADObject -Identity $c.ObjectGUID -TargetPath $p.destino
+  } elseif ($p.acao -eq 'excluir') {
+    Remove-ADComputer -Identity $c.ObjectGUID -Confirm:$false
+  } else { throw "Ação desconhecida: $($p.acao)" }
+  'OK'
+"""
+
+
+def _registrar(m: Maquina, acao: str, ok: bool, detalhe: str) -> None:
+    try:
+        with db.transacao() as con:
+            con.execute(
+                "INSERT INTO ad_registro (usuario, acao, maquina, dn, ok, detalhe) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (getpass.getuser(), acao, m.nome, m.dn, int(ok), detalhe),
+            )
+    except Exception:
+        pass   # o registro não pode impedir de dizer o resultado na tela
+
+
+def nome_destino(chave: str) -> str:
+    """ "juizes_capital" → "FORUM / Juizes Capital / Estacoes"."""
+    return _ou_legivel("CN=x," + DESTINOS[chave])
+
+
+def mover(m: Maquina, chave: str) -> None:
+    """Move a conta da máquina para a OU do destino (DESTINOS). Erro → ErroAD."""
+    destino = DESTINOS[chave]
+    if m.dn.lower().endswith("," + destino.lower()):
+        raise ErroAD(f"já está em {nome_destino(chave)}")
+    _executar(m, "mover", {"destino": destino})
+
+
+def excluir(m: Maquina) -> None:
+    """Apaga a conta da máquina do AD. Erro → ErroAD."""
+    _executar(m, "excluir", {})
+
+
+def _executar(m: Maquina, acao: str, extra: dict) -> None:
+    try:
+        _powershell(_SCRIPT_ACAO, {"acao": acao, "dn": m.dn, **extra})
+    except ErroAD as e:
+        _registrar(m, acao, False, str(e))
+        raise
+    _registrar(m, acao, True, extra.get("destino", ""))

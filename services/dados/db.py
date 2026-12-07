@@ -257,6 +257,21 @@ _ESQUEMA: list[str] = [
         atualizado_em  TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
     )
     """,
+    # v11 — 2026-12-07: toda alteração feita no Active Directory pela página
+    # Active Directory (services/active_directory.py): mover para Maquinas
+    # Desabilitadas ou excluir. Fica para sempre (é auditoria).
+    """
+    CREATE TABLE ad_registro (
+        id         INTEGER PRIMARY KEY AUTOINCREMENT,
+        quando     TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
+        usuario    TEXT NOT NULL,
+        acao       TEXT NOT NULL,
+        maquina    TEXT NOT NULL,
+        dn         TEXT NOT NULL,
+        ok         INTEGER NOT NULL,
+        detalhe    TEXT NOT NULL DEFAULT ''
+    )
+    """,
 ]
 
 _init_lock = threading.Lock()

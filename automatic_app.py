@@ -25,6 +25,7 @@ from pages.configuracoes import configuracoes_page
 from pages.meus_fluxos import meus_fluxos_page
 from pages.assistente import assistente_page
 from pages.api_keys import api_keys_page
+from pages.active_directory import active_directory_page
 from state.api_keys_state import ApiKeysState, ROTA as ROTA_API_KEYS
 from state.atendimento_state import AtendimentoState
 from state.plantoes_state import PlantoesState
@@ -148,6 +149,11 @@ app.add_page(
     route=ROTA_API_KEYS,
     title="Automatic — API Keys",
     on_load=ApiKeysState.carregar,
+)
+app.add_page(
+    active_directory_page,
+    route="/active-directory",
+    title="Automatic — Active Directory",
 )
 app.add_page(
     license_page,
