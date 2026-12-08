@@ -172,6 +172,43 @@ def _pedir_fila_inteira(route) -> None:
         route.continue_()
 
 
+# 08/12 (2ª parte): com o servidor mandando a fila inteira, a GRADE ainda monta
+# a tela em blocos do tamanho da preferencia do usuario (rowsPerPage). Com 25,
+# as linhas depois da 25ª nao entram na leitura (caso real: 26 de 41;
+# reproduzido aqui pondo a grade em 25). Antes de ler, a grade da fila passa
+# para _PAGINA_FILA e e remontada com os mesmos dados (setStore, sem pedir de
+# novo ao servidor). So na tela deste navegador; nada e gravado no Assyst.
+_JS_AMPLIAR_GRADE = """
+([scrollbox, tamanho]) => {
+    const el = document.querySelector(scrollbox);
+    const w = el && window.dijit && dijit.getEnclosingWidget(el);
+    const g = w && (w.grid || w);
+    if (!g || !('rowsPerPage' in g)) return null;
+    const antes = g.rowsPerPage;
+    if (antes < tamanho && g.store) {
+        g.rowsPerPage = tamanho;
+        g.setStore(g.store, g.query, g.queryOptions);
+    }
+    return {antes: antes, depois: g.rowsPerPage, total: g.rowCount};
+}
+"""
+
+
+def _ampliar_grade(page, log) -> None:
+    try:
+        r = page.evaluate(_JS_AMPLIAR_GRADE, [_SEL_SCROLLBOX, _PAGINA_FILA])
+    except Exception as e:
+        log(f"Nao consegui ajustar a grade da fila ({e}); sigo assim.", "info")
+        return
+    if r and r["antes"] < r["depois"]:
+        log(f"Grade da fila em blocos de {r['antes']}; passei para {r['depois']} "
+            f"({r['total']} chamados).", "info")
+        try:
+            page.locator(_SEL_LINHA).first.wait_for(state="attached", timeout=10000)
+        except Exception:
+            pass   # a leitura abaixo ja espera e confere
+
+
 def ler_fila(page, log, fila: str = MINHA_FILA) -> list[dict] | None:
     """Ver _ler_fila. Enquanto le, pede a fila inteira ao servidor (_PAGINA_FILA)."""
     page.route(_PEDIDO_FILA, _pedir_fila_inteira)
@@ -253,6 +290,8 @@ def _ler_fila(page, log, fila: str = MINHA_FILA) -> list[dict] | None:
     except Exception:
         log("Fila vazia.", "info")
         return []
+
+    _ampliar_grade(page, log)
 
     coletados: dict[str, dict] = {}
     scroll_anterior = -1
