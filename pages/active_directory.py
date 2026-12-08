@@ -94,6 +94,13 @@ def active_directory_page() -> rx.Component:
             S.nao_achados.length() > 0,
             rx.text("Sem máquina no AD: ", S.nao_achados.join(", "), color="#B45309", size="2"),
         ),
+        # 08/12: Desabilitadas ficam fora da tabela; só o aviso.
+        rx.cond(
+            S.so_desabilitadas.length() > 0,
+            rx.text("Só em Maquinas Desabilitadas (nenhuma máquina ativa): ",
+                    S.so_desabilitadas.join(", "), color="#B45309", size="2"),
+        ),
+
         # 07/12: as ações só aparecem depois da busca, abaixo da tabela, e só
         # liberam com alguma máquina marcada.
         rx.cond(
@@ -103,6 +110,12 @@ def active_directory_page() -> rx.Component:
                 rx.hstack(
                     rx.text(S.linhas.length(), " máquina(s) · ", S.marcados.length(),
                             " marcada(s)", size="2", color="#6B7280"),
+                    # 08/12: tombos que também têm nome antigo em Desabilitadas
+                    rx.cond(
+                        S.desabilitadas_ocultas.length() > 0,
+                        rx.text("· Em Desabilitadas: ", S.desabilitadas_ocultas.join(", "),
+                                size="2", color="#6B7280"),
+                    ),
                     rx.spacer(),
                     rx.text("Mover para", size="2"),
                     rx.select.root(

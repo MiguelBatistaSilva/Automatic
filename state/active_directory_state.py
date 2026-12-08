@@ -37,6 +37,10 @@ class ActiveDirectoryState(FlowRunnerState, rx.State):
     linhas: list[LinhaAD] = []
     marcados: list[str] = []          # dn
     nao_achados: list[str] = []
+    # 08/12: Desabilitadas não aparecem na tabela (não servem para a equipe;
+    # ficam no AD por registro do time do Windows). Só o aviso abaixo da busca.
+    so_desabilitadas: list[str] = []     # tombos sem nenhuma máquina ativa
+    desabilitadas_ocultas: list[str] = []  # tombos com máquina em Desabilitadas não mostrada
     buscando: bool = False
     acao_pendente: str = ""           # "mover" | "excluir" | "" (pop-up fechado)
     destino: str = "desabilitadas"    # chave de DESTINOS (o "Mover para")
@@ -64,6 +68,7 @@ class ActiveDirectoryState(FlowRunnerState, rx.State):
     def limpar(self):
         self.entrada = ""
         self.linhas, self.marcados, self.nao_achados = [], [], []
+        self.so_desabilitadas, self.desabilitadas_ocultas = [], []
 
     @rx.event(background=True)
     async def buscar(self):
@@ -86,11 +91,16 @@ class ActiveDirectoryState(FlowRunnerState, rx.State):
             return
         async with self:
             self.buscando = False
+            ativas = [m for m in maquinas if not m.desabilitada]
+            com_ativa = {m.tombo for m in ativas}
+            desab = [m.tombo for m in maquinas if m.desabilitada]
             self.linhas = [LinhaAD(m.tombo, m.nome, m.dn, m.ou, m.so, m.ultimo_logon,
-                                   m.desabilitada) for m in maquinas]
+                                   m.desabilitada) for m in ativas]
             self.marcados = []
             self.nao_achados = nao
-        yield rx.toast.info(f"{len(maquinas)} máquina(s) para {len(tombos)} tombo(s).")
+            self.so_desabilitadas = list(dict.fromkeys(t for t in desab if t not in com_ativa))
+            self.desabilitadas_ocultas = list(dict.fromkeys(t for t in desab if t in com_ativa))
+        yield rx.toast.info(f"{len(ativas)} máquina(s) ativa(s) para {len(tombos)} tombo(s).")
 
     @rx.event
     def alternar(self, dn: str):
