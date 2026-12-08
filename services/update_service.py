@@ -14,7 +14,9 @@ de versão continuava no requests e, quando falhava, respondia "nada novo" em
 silêncio — agora o erro sobe para quem chamou mostrar.
 """
 import json
+import os
 import shutil
+import subprocess
 import tempfile
 import time
 import urllib.request
@@ -64,6 +66,52 @@ def versao_nova(local: str) -> str:
     return nova
 
 
+def _baixar_urllib(url: str) -> Path:
+    # urllib (não requests) de propósito: em rede com inspeção TLS
+    # corporativa, o certificado raiz costuma já estar confiável no
+    # repositório do Windows, mas não no bundle do certifi que o
+    # `requests` usa — urllib valida contra o do Windows.
+    req = urllib.request.Request(url, headers={"User-Agent": "Automatic-Updater"})
+    with urllib.request.urlopen(req, timeout=120) as resp, \
+            tempfile.NamedTemporaryFile(delete=False, suffix=".zip") as f:
+        while True:
+            chunk = resp.read(256 * 1024)
+            if not chunk:
+                break
+            f.write(chunk)
+        return Path(f.name)
+
+
+def _curl_do_windows() -> Path | None:
+    p = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "curl.exe"
+    return p if p.exists() else None
+
+
+def _baixar_curl(url: str) -> Path:
+    """08/12: plano B do download, com o curl.exe do próprio Windows. Ele valida
+    o certificado pelo mecanismo nativo do Windows (Schannel), o mesmo do
+    navegador, que completa sozinho a cadeia do certificado da inspeção TLS
+    do TJ. Numa máquina sem o emissor intermediário no repositório, o urllib
+    falhava com "unable to get local issuer certificate". A verificação
+    continua ligada; --ssl-revoke-best-effort só não trava se o servidor de
+    revogação da CA da casa não responder."""
+    curl = _curl_do_windows()
+    if curl is None:
+        raise RuntimeError("curl.exe do Windows não encontrado")
+    with tempfile.NamedTemporaryFile(delete=False, suffix=".zip") as f:
+        destino = Path(f.name)
+    r = subprocess.run(
+        [str(curl), "-L", "--fail", "-sS", "--ssl-revoke-best-effort",
+         "-A", "Automatic-Updater", "--max-time", "300", "-o", str(destino), url],
+        capture_output=True, text=True,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    if r.returncode != 0 or not destino.exists() or destino.stat().st_size == 0:
+        destino.unlink(missing_ok=True)
+        raise RuntimeError((r.stderr or f"curl saiu com código {r.returncode}").strip())
+    return destino
+
+
 def baixar_e_preparar(download_url: str, versao_alvo: str, log) -> bool:
     """Baixa o zip e deixa pronto em UPDATE_STAGING_DIR, com um manifest.json
     dizendo pra qual versão e onde estão os arquivos extraídos. Não mexe no
@@ -71,22 +119,14 @@ def baixar_e_preparar(download_url: str, versao_alvo: str, log) -> bool:
     log(f"Baixando versão {versao_alvo}...", "info")
     zip_path = None
     try:
-        # urllib (não requests) de propósito: em rede com inspeção TLS
-        # corporativa, o certificado raiz costuma já estar confiável no
-        # repositório do Windows, mas não no bundle do certifi que o
-        # `requests` usa — urllib valida contra o do Windows.
-        req = urllib.request.Request(download_url, headers={"User-Agent": "Automatic-Updater"})
-        with urllib.request.urlopen(req, timeout=120) as resp, \
-                tempfile.NamedTemporaryFile(delete=False, suffix=".zip") as f:
-            while True:
-                chunk = resp.read(256 * 1024)
-                if not chunk:
-                    break
-                f.write(chunk)
-            zip_path = Path(f.name)
+        zip_path = _baixar_urllib(download_url)
     except Exception as e:
-        log(f"Falha ao baixar: {e}", "error")
-        return False
+        log(f"Download pelo Python falhou ({e}); tentando pelo curl do Windows...", "info")
+        try:
+            zip_path = _baixar_curl(download_url)
+        except Exception as e2:
+            log(f"Falha ao baixar: {e2}", "error")
+            return False
 
     try:
         if UPDATE_STAGING_DIR.exists():
