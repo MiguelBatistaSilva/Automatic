@@ -25,6 +25,7 @@ linhas da fila, entao rolamos ate o fim da grade acumulando por referencia
 (dedup), em vez de parar no primeiro achado.
 """
 
+import re
 import time
 
 from services.assyst.browser_pw import _aguardar_pagina_assentar
@@ -141,7 +142,49 @@ def _titulo_atual(page) -> str:
         return ""  # painel ainda nao montado / DOM em transicao
 
 
+# 08/12: o tamanho da pagina da grade vem do PEDIDO que o Assyst faz ao abrir a
+# fila (dispatch=monitorInit ... pagination=true&pageSize=N&currentPage=1), e N
+# muda por usuario: 1000 para uns, 25 para outros. Com 25 o servidor so manda 25
+# chamados e o resto da fila nunca chega a grade (caso real: 25 de 38, sempre,
+# na maquina de um colega; reproduzido aqui forcando pageSize=25). A leitura
+# troca o N desse pedido por _PAGINA_FILA -- o mesmo valor que o servidor ja
+# aceita para quem tem 1000. So leitura: nao muda preferencia nenhuma no Assyst.
+_PAGINA_FILA = 1000
+_PEDIDO_FILA = "**/EventSearchDelegatingDispatchAction.do*"
+
+
+def _url_fila_inteira(url: str) -> str:
+    """URL do monitorInit com pageSize >= _PAGINA_FILA; outras URLs intactas."""
+    if "dispatch=monitorInit" not in url:
+        return url
+
+    def maior(m):
+        return f"pageSize={max(int(m.group(1)), _PAGINA_FILA)}"
+    return re.sub(r"pageSize=(\d+)", maior, url)
+
+
+def _pedir_fila_inteira(route) -> None:
+    url = route.request.url
+    novo = _url_fila_inteira(url)
+    if novo != url:
+        route.continue_(url=novo)
+    else:
+        route.continue_()
+
+
 def ler_fila(page, log, fila: str = MINHA_FILA) -> list[dict] | None:
+    """Ver _ler_fila. Enquanto le, pede a fila inteira ao servidor (_PAGINA_FILA)."""
+    page.route(_PEDIDO_FILA, _pedir_fila_inteira)
+    try:
+        return _ler_fila(page, log, fila)
+    finally:
+        try:
+            page.unroute(_PEDIDO_FILA, _pedir_fila_inteira)
+        except Exception:
+            pass   # pagina fechada / sessao caiu: nada a desfazer
+
+
+def _ler_fila(page, log, fila: str = MINHA_FILA) -> list[dict] | None:
     """Navega para a `fila` (nome de FILAS_ASSYST) e devolve
     [{referencia, afetado, secao, tecnico}, ...] (tecnico = atribuído; vazio
     se ninguém pegou ou se a fila não tem a coluna).
