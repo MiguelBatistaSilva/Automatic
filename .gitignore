@@ -223,3 +223,7 @@ _update.log
 # Scripts de teste manual, nao versionados.
 teste_*.py
 html_requisicao
+
+# Diagnosticos para levar a outra maquina (copia manual), nao versionados.
+diagnostico_*.bat
+scripts/diagnostico_*.py
