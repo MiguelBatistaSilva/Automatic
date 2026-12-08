@@ -103,6 +103,13 @@ _SEL_LINHA = ".dojoxGridRow"
 # maior que qualquer fila real de tecnico sem risco de laco infinito.
 _MAX_SCROLLS = 300
 
+# 07/12: a grade busca os chamados em blocos de 25. Ao rolar ate o fim, o bloco
+# seguinte aparece primeiro como linhas VAZIAS (sem referencia) e so depois se
+# preenche. Numa maquina/rede mais lenta isso passava de 1,4 s e a leitura
+# concluia "acabou" no 25 (caso real: 25 de 38, sempre). Enquanto houver linha
+# vazia na tela, espera o bloco -- no maximo este tanto sem novidade.
+_ESPERA_BLOCO_S = 20
+
 _JS_LER_PAGINA = """
 (scrollbox) => {
     const linhas = scrollbox.querySelectorAll('.dojoxGridRow');
@@ -208,6 +215,7 @@ def ler_fila(page, log, fila: str = MINHA_FILA) -> list[dict] | None:
     scroll_anterior = -1
     total_anterior = -1
     leituras_estaveis = 0
+    espera_bloco_ate = None   # prazo para as linhas vazias se preencherem
 
     # NAO confia em `fim` (scrollHeight/clientHeight) sozinho na PRIMEIRA
     # leitura: quando toda a fila cabe num viewport so (sem precisar rolar), o
@@ -237,6 +245,18 @@ def ler_fila(page, log, fila: str = MINHA_FILA) -> list[dict] | None:
                          and pagina["scrollTop"] == scroll_anterior)
         total_anterior = len(coletados)
         scroll_anterior = pagina["scrollTop"]
+
+        vazias = sum(1 for item in pagina["dados"] if not item["referencia"])
+        if not sem_novidade:
+            espera_bloco_ate = None
+        elif vazias:   # bloco seguinte ainda chegando: nao e o fim
+            if espera_bloco_ate is None:
+                espera_bloco_ate = time.monotonic() + _ESPERA_BLOCO_S
+            if time.monotonic() < espera_bloco_ate:
+                sem_novidade = False
+            else:
+                log(f"{vazias} linha(s) da fila continuaram vazias por "
+                    f"{_ESPERA_BLOCO_S} s; sigo com {len(coletados)}.", "error")
 
         leituras_estaveis = leituras_estaveis + 1 if sem_novidade else 0
         if leituras_estaveis >= 2:

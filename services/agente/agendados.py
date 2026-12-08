@@ -176,16 +176,17 @@ def listar(matricula: str) -> tuple[list[dict], list[dict]]:
     return [_dict(r) for r in pendentes], [_dict(r) for r in encerrados]
 
 
-def cancelar(numeros: list[str], matricula: str) -> list[str]:
+def cancelar(numeros: list[str], matricula: str,
+             detalhe: str = "Cancelado pelo técnico.") -> list[str]:
     """Cancela os pendentes desta matrícula. Devolve os que estavam mesmo agendados."""
     cancelados = []
     with db.transacao() as con:
         for numero in (n.strip().upper() for n in numeros):
             feitos = con.execute(
-                "UPDATE tarefas SET status = ?, detalhe = 'Cancelado pelo técnico.', "
+                "UPDATE tarefas SET status = ?, detalhe = ?, "
                 "atualizado_em = datetime('now', 'localtime') "
                 "WHERE tipo = ? AND quem = ? AND status = ? AND json_extract(dados, '$.chamado') = ?",
-                (CANCELADO, TIPO, matricula, PENDENTE, numero)).rowcount
+                (CANCELADO, detalhe, TIPO, matricula, PENDENTE, numero)).rowcount
             if feitos:
                 cancelados.append(numero)
     return cancelados

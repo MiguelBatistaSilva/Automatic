@@ -76,7 +76,11 @@ class AtendimentoState(rx.State):
             self.sentinela_info = "A varredura começa em até 1 min."
         else:
             proxima = _dt.fromtimestamp(e.get("proxima", 0)).strftime("%d/%m %H:%M")
-            ultima = f"Última varredura {r['quando']}" if r else "Ainda não varreu"
+            # 07/12: quantos da fila foram lidos — leitura cortada aparece aqui
+            ultima = (f"Última varredura {r['quando']}: {r.get('total', 0)} chamados lidos "
+                      f"da fila, {r.get('programados', 0)} Programados"
+                      + (f", {len(r['erros'])} aviso(s)" if r.get("erros") else "")
+                      if r else "Ainda não varreu")
             self.sentinela_info = f"{ultima}; próxima {proxima}."
 
     @rx.event

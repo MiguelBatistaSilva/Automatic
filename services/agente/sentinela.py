@@ -206,7 +206,7 @@ def varrer(sessao, matricula: str, registrar=None) -> dict:
     agora = datetime.datetime.now()
     res = {"quando": agora.strftime("%d/%m %H:%M"), "fila": FILA, "total": 0,
            "programados": 0, "agendados": [], "ja_agendados": [], "atrasados": [],
-           "sem_data": [], "erros": []}
+           "sem_data": [], "erros": [], "cancelados": []}
 
     page = sessao.pagina()
     fila = ler_fila(page, flog, FILA)
@@ -233,6 +233,7 @@ def varrer(sessao, matricula: str, registrar=None) -> dict:
             return None
 
     seguidas = 0
+    nao_programados = set()   # lidos e fora de Atendimento Programado
     for n, ref in enumerate(refs, 1):
         _progresso(f"chamado {n} de {len(refs)}")
         historico = ler(ref)
@@ -254,6 +255,7 @@ def varrer(sessao, matricula: str, registrar=None) -> dict:
         seguidas = 0
         pausa = _pausa_atual(historico)
         if not pausa or pausa[0] != _PROGRAMADO:
+            nao_programados.add(ref)
             continue
         res["programados"] += 1
         acao = _ultimo_programado(historico) or {}
@@ -286,6 +288,15 @@ def varrer(sessao, matricula: str, registrar=None) -> dict:
     if not res["erros"]:
         agendados.limpar_aguardando(
             matricula, {a["chamado"] for a in res["sem_data"] + res["atrasados"]})
+        # 07/12: agendado que deixou de ser Programado (alguém iniciou, mudou o
+        # status) sai da agenda. Só o que foi LIDO agora: agendado de outra fila
+        # (pelo Assistente) não é visto aqui e fica.
+        sobras = [c for c in pendentes if c in nao_programados]
+        if sobras:
+            res["cancelados"] = agendados.cancelar(
+                sobras, matricula, "Não está mais em Atendimento Programado.")
+            for c in res["cancelados"]:
+                registrar(f"{c}: não está mais Programado, saiu da agenda.")
     return res
 
 
