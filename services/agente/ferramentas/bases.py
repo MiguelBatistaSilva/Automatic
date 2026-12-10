@@ -11,7 +11,6 @@ import re
 
 from services.agente.ferramentas.base import (
     Acao,
-    ChameDeNovo,
     Ferramenta,
     _CHAMADOS,
     _lista,
@@ -127,54 +126,89 @@ MARCADOR_TOMBO = "{{tombo}}"
 _MARCADOR_SOLTO = re.compile(r"\{+\s*tombo\s*\}+", re.I)
 
 
+# 10/12: no cartão, só o começo da descrição copiada do pai (o técnico confere
+# o início e a linha do tombo).
+_TRECHO_CARTAO = 160
+
+
+def _sem_tombos(args: dict, ctx: str) -> str:
+    """O que dizer à IA quando não há tombo: nem do técnico, nem da descrição,
+    nem do AD (10/12: o técnico pode dar só o prefixo da unidade)."""
+    prefixo = args.get("_ad_prefixo") or args.get("prefixo") or ""
+    if args.get("_ad_erro"):
+        return (f"Não consegui consultar o AD ({args['_ad_erro']}). Peça os tombos "
+                "ao técnico (um filho por tombo).")
+    if args.get("_ad_prefixo"):
+        fora = ""
+        if args.get("_ad_sem_logon"):
+            fora = (f" {len(args['_ad_sem_logon'])} ativa(s) ficaram de fora por estarem "
+                    "sem logon há mais de 60 dias.")
+        return (f"Nenhuma máquina ativa com o prefixo {prefixo} no AD.{fora} Confira o "
+                "prefixo com o técnico ou peça os tombos.")
+    if args.get("_sem_equipamento") and not prefixo:
+        return ("O chamado não cita equipamento nem tombo: não parece caso de "
+                "desmembrar. Avise o técnico e pergunte se quer mesmo; se ele "
+                "insistir, peça os tombos ou o prefixo do nome das máquinas da "
+                f"unidade (ex.: FCB13CRIM).{ctx}")
+    if args.get("_lido_do_chamado"):
+        return ("A descrição do chamado não traz tombos. Pergunte ao técnico os tombos "
+                "ou o prefixo do nome das máquinas da unidade (ex.: FCB13CRIM), para "
+                f"buscar as ativas no AD (um filho por máquina).{ctx}")
+    return ("Falta a lista de tombos (um filho por tombo). Pergunte ao técnico os "
+            "tombos ou o prefixo do nome das máquinas da unidade (ex.: FCB13CRIM).")
+
+
+def _descricao_dos_filhos(args: dict) -> str:
+    """10/12 (pedido dele): a descrição do chamado pai, sem o bloco de dados
+    do usuário, e o tombo embaixo — os filhos saem fiéis ao pai e o técnico não escreve nada. Só
+    sem descrição do pai (chamado não abriu ou vazio) vale a de `descricao`.
+    Devolve "" se não há nenhuma."""
+    pai = (args.get("_descricao_pai") or "").strip()
+    if pai:
+        return f"{pai}\n\nTombo: {MARCADOR_TOMBO}"
+    descricao = (args.get("descricao") or "").strip()
+    if not descricao:
+        return ""
+    descricao = _MARCADOR_SOLTO.sub(MARCADOR_TOMBO, descricao)
+    if MARCADOR_TOMBO not in descricao:
+        descricao = f"{descricao} Tombo: {MARCADOR_TOMBO}"
+    return descricao
+
+
 def _prep_desmembrar(args: dict) -> "Acao | str":
     from bot.services import desmembramento_service as ds
 
     pai = str(args.get("chamado_pai") or "").strip()
-    tombos = _lista(args.get("tombos"))
-    descricao = (args.get("descricao") or "").strip()
     if not pai:
         return "Falta o número do chamado pai. Pergunte ao técnico."
     pedido = str(args.get("_pedido") or "")
     conferido = args.get("conferido") is True
     sem_equipamento = bool(args.get("_sem_equipamento"))
     ctx = f' Pedido do chamado: "{pedido}"' if pedido else ""
+
+    # De onde vêm os tombos (10/12): o técnico > a descrição do pai (já posta
+    # em `tombos` pelo _antes) > as máquinas ativas do prefixo no AD.
+    tombos = _lista(args.get("tombos"))
+    do_ad = not tombos and bool(args.get("_ad_tombos"))
+    if do_ad:
+        tombos = _lista(args["_ad_tombos"])
     if not tombos:
-        if sem_equipamento:
-            return ("O chamado não cita equipamento nem tombo: não parece caso de "
-                    "desmembrar. Avise o técnico e pergunte se quer mesmo; se ele "
-                    f"insistir, peça os tombos.{ctx}")
-        if args.get("_lido_do_chamado"):
-            return ("A descrição do chamado não traz tombos. Pergunte ao técnico os "
-                    f"tombos (um filho por tombo).{ctx}")
-        return "Falta a lista de tombos (um filho por tombo). Pergunte ao técnico."
+        return _sem_tombos(args, ctx)
     # Gabarito do técnico (03/11): 1 tombo é questionado, e obedecido se confirmar.
     if len(tombos) == 1 and not conferido:
         return (f"Só 1 tombo ({tombos[0]}): desmembrar costuma ser para vários. Diga "
                 "ao técnico que é 1 tombo e pergunte se quer desmembrar mesmo; só com "
                 f"o sim dele chame de novo com conferido=true.{ctx}")
-    # A IA só escreve a descrição dos filhos depois de VER o Pedido: no turno
-    # seguinte à análise ela não o tem mais e inventava (04/11, eval_agente.py).
-    if pedido and not (descricao and args.get("_refeita")):
-        # Com base, a IA tirava a descrição do NOME da base ("Instalação de
-        # computador.") em vez do Pedido (09/11, S2510350).
-        da_base = (f' A base ("{args["base"]}") é aplicada à parte: NÃO use o nome '
-                   "dela na descrição." if args.get("base") else "")
-        return ChameDeNovo(
-            "Preencha `descricao` dos filhos: o serviço do Pedido abaixo, curto e "
-            "formal, sem local nem nomes (se o técnico ditou a descrição, mantenha a "
-            f'dele).{da_base} Tombos: {", ".join(tombos)}.{ctx}')
+
+    descricao = _descricao_dos_filhos(args)
     if not descricao:
-        return ("Falta a descrição dos chamados filhos. Pergunte ao técnico "
-                "qual texto usar.")
-    descricao = _MARCADOR_SOLTO.sub(MARCADOR_TOMBO, descricao)
-    if re.search(r"[{}]", descricao.replace(MARCADOR_TOMBO, "")):
+        return ("O chamado pai não tem descrição para copiar nos filhos. Pergunte ao "
+                "técnico qual texto usar.")
+    if not args.get("_descricao_pai") and re.search(r"[{}]", descricao.replace(MARCADOR_TOMBO, "")):
         # Chave que sobrou iria literal para todos os filhos no Assyst.
         return ("A descrição tem chaves que não são o marcador do tombo: "
                 f'"{descricao}". Reescreva sem chaves, com {MARCADOR_TOMBO} '
                 "onde entra o tombo (ou sem ele, e o sistema põe no fim).")
-    if MARCADOR_TOMBO not in descricao:
-        descricao = f"{descricao} Tombo: {MARCADOR_TOMBO}"
 
     base = ""
     if args.get("base"):
@@ -188,10 +222,28 @@ def _prep_desmembrar(args: dict) -> "Acao | str":
         f"**Chamado pai:** {pai}",
         f"**Filhos:** {len(tombos)} (tombos {_lista_curta(tombos)})",
     ]
+    if do_ad:
+        linhas.append(f"**Máquinas ativas no AD ({args['_ad_prefixo']}):** "
+                      + ", ".join(args.get("_ad_nomes") or []))
     if base:
         linhas.append(f"**Base:** {base}")
-    linhas.append(f"**Descrição (1º filho):** {descricao.replace(MARCADOR_TOMBO, tombos[0])}")
+    if args.get("_descricao_pai"):
+        inicio = " ".join(args["_descricao_pai"].split())
+        if len(inicio) > _TRECHO_CARTAO:
+            inicio = inicio[:_TRECHO_CARTAO].rsplit(" ", 1)[0] + "…"
+        linhas.append(f"**Descrição:** a do {pai} (\"{inicio}\") + \"Tombo: {tombos[0]}\" embaixo")
+    else:
+        linhas.append(f"**Descrição (1º filho):** {descricao.replace(MARCADOR_TOMBO, tombos[0])}")
     avisos = []
+    if do_ad and args.get("_ad_sem_logon"):
+        avisos.append(f"Ficaram de fora (sem logon há mais de 60 dias): "
+                      f"{', '.join(args['_ad_sem_logon'])}.")
+    if do_ad and args.get("_ad_fora_padrao"):
+        avisos.append(f"Nome fora do padrão (sem tombo no fim), de fora: "
+                      f"{', '.join(args['_ad_fora_padrao'])}.")
+    if args.get("prefixo") and not do_ad:
+        avisos.append("Usei os tombos já informados (seus ou da descrição); o prefixo "
+                      f"{args['prefixo']} não foi consultado no AD.")
     if sem_equipamento:
         avisos.append("O chamado não cita equipamento: confira se é para desmembrar mesmo.")
     do_chamado = _lista(args.get("_tombos_do_chamado"))
@@ -222,16 +274,42 @@ def _antes_desmembrar(args: dict, s: Sessao) -> dict:
     from services.agente.ficha import ler_ficha
 
     f = s.ler(lambda: ler_ficha(s.pagina, str(args.get("chamado_pai") or ""), s.log))
-    if f is None:
-        return args
-    pedido = f.pedido
-    out = {**args, "_lido_do_chamado": True, "_pedido": pedido, "_tombos_do_chamado": f.tombos,
-           "_sem_equipamento": not (f.tombos or triagem.tombo_do_item_b(f.item_b)
-                                    or triagem.equipamentos(pedido)
-                                    or triagem.tipo_do_pedido(pedido) == "desmontagem/mudança")}
-    if not _lista(args.get("tombos")) and f.tombos:
-        out["tombos"] = f.tombos
+    out = dict(args)
+    if f is not None:
+        pedido = f.pedido
+        out.update({
+            "_lido_do_chamado": True, "_pedido": pedido, "_tombos_do_chamado": f.tombos,
+            # 10/12: a do pai SEM o bloco automático de dados do usuário (corte do
+            # triagem._RE_BLOCO, o mesmo da análise), com as quebras de linha e
+            # sem máscaras: é o texto que vai para os filhos no Assyst.
+            "_descricao_pai": f.pedido_com_linhas.strip(),
+            "_sem_equipamento": not (f.tombos or triagem.tombo_do_item_b(f.item_b)
+                                     or triagem.equipamentos(pedido)
+                                     or triagem.tipo_do_pedido(pedido) == "desmontagem/mudança")})
+        if not _lista(args.get("tombos")) and f.tombos:
+            out["tombos"] = f.tombos
+    # 10/12: sem tombo do técnico nem da descrição, as máquinas ativas da
+    # unidade no AD, pelo prefixo que o técnico deu (ex.: FCB13CRIM).
+    if not _lista(out.get("tombos")) and args.get("prefixo"):
+        out.update(_tombos_do_ad(str(args["prefixo"])))
     return out
+
+
+def _tombos_do_ad(prefixo: str) -> dict:
+    """Os campos `_ad_*` do args: tombos e nomes das máquinas ativas do prefixo."""
+    from services import active_directory as ad
+
+    if not ad.prefixo_valido(prefixo):
+        return {"_ad_erro": f"prefixo '{prefixo}' inválido; ex.: FCB13CRIM"}
+    try:
+        u = ad.maquinas_da_unidade(prefixo)
+    except ad.ErroAD as e:
+        return {"_ad_erro": str(e)}
+    tombos = list(dict.fromkeys(m.tombo for m in u.usar))
+    return {"_ad_prefixo": u.prefixo, "_ad_tombos": tombos,
+            "_ad_nomes": [m.nome for m in u.usar],
+            "_ad_sem_logon": [m.nome for m in u.sem_logon],
+            "_ad_fora_padrao": [m.nome for m in u.fora_padrao]}
 
 
 def _guardar_lote(chave: str, parametros: dict) -> None:
@@ -363,16 +441,21 @@ FERRAMENTAS: list[Ferramenta] = [
     ),
     Ferramenta(
         "desmembrar",
-        "Cria um chamado filho por tombo a partir do pai; com 'base', aplica a "
-        "base em cada filho. Com o número do pai, chame JÁ, sem perguntar nada: o "
-        "sistema lê os tombos do chamado e diz o que faltar.",
+        "Cria um chamado filho por tombo a partir do pai (a descrição de cada filho "
+        "é a do pai + o tombo; o sistema copia); com 'base', aplica a base em cada "
+        "filho. Com o número do pai, chame JÁ, sem perguntar nada: o sistema lê os "
+        "tombos do chamado e diz o que faltar.",
         {"type": "object", "properties": {
             "chamado_pai": {"type": "string"},
             "tombos": {"type": "array", "items": {"type": "string"}, "description":
                        "Os que o técnico disse; sem eles, o sistema lê do chamado."},
+            "prefixo": {"type": "string", "description":
+                        "Parte do nome das máquinas da unidade que o técnico disse "
+                        "(ex.: FCB13CRIM): sem tombos, o sistema usa as máquinas "
+                        "ativas desse prefixo no AD."},
             "descricao": {"type": "string", "description":
-                          "Dos filhos. Só se o técnico ditou; senão o sistema devolve o "
-                          "Pedido para você escrever. {{tombo}} onde entra o tombo."},
+                          "NÃO preencha: o sistema copia a do pai. Só se o sistema "
+                          "pedir (pai sem descrição), com o texto que o técnico ditou."},
             "conferido": {"type": "boolean", "description":
                           "true só depois que o técnico disse sim à pergunta do sistema."},
             "base": {"type": "string", "description":

@@ -231,9 +231,13 @@ def _cartao(h: dict, p: dict) -> "Acao | str":
         pai = p.get("chamado_pai", "")
         base = p.get("kb") if modo == "completo" else None
         sit = ds.situacao(pai)
+        # 10/12: a descrição agora é a do pai inteira; no cartão, só o começo.
+        desc = " ".join(p.get("descricao", "").split())
+        if len(desc) > bases._TRECHO_CARTAO:
+            desc = desc[:bases._TRECHO_CARTAO].rsplit(" ", 1)[0] + "…"
         linhas = [f"**Chamado pai:** {pai}",
                   f"**Tombos:** {len(tombos)} ({_lista_curta(tombos)})",
-                  f"**Descrição dos filhos:** {p.get('descricao', '')}"]
+                  f"**Descrição dos filhos:** {desc}"]
         if base:
             linhas.append(f"**Base:** {base}")
         return Acao(ferramenta="desmembrar",

@@ -17,6 +17,7 @@ Toda alteração fica no banco (tabela ad_registro): quem, quando, o quê, resul
 
 import base64
 import dataclasses
+import datetime
 import getpass
 import json
 import os
@@ -126,6 +127,91 @@ def buscar(tombos: list[str]) -> tuple[list[Maquina], list[str]]:
     ]
     achados = {m.tombo for m in maquinas}
     return maquinas, [t for t in tombos if t not in achados]
+
+
+# --------------------------------------------------------------------------- #
+# Máquinas da unidade pelo prefixo do nome (10/12)
+# --------------------------------------------------------------------------- #
+
+# 10/12: sem logon há mais que isto = fora da lista do desmembramento (ele
+# vai testar se vale; o LastLogonDate do AD já atrasa até ~14 dias).
+DIAS_SEM_LOGON = 60
+# Só letras, dígitos e hífen, e ao menos uma letra: vai DENTRO do -Filter do
+# PowerShell, e só dígitos ("1234*") viraria busca por tombo, não por unidade.
+_RE_PREFIXO = re.compile(r"^(?=.*[A-Z])[A-Z0-9-]{4,20}$")
+
+_SCRIPT_PREFIXO = r"""
+  $r = Get-ADComputer -Filter "Name -like '$($p.prefixo)*'" -Properties OperatingSystem,LastLogonDate |
+    ForEach-Object {
+      [pscustomobject]@{
+        nome = $_.Name; dn = $_.DistinguishedName
+        so = [string]$_.OperatingSystem; ativa = [bool]$_.Enabled
+        logon = $(if ($_.LastLogonDate) { $_.LastLogonDate.ToString('dd/MM/yyyy HH:mm') } else { '' })
+      }
+    }
+  ConvertTo-Json -InputObject @($r) -Compress -Depth 3
+"""
+
+
+@dataclasses.dataclass
+class Unidade:
+    """As máquinas de um prefixo (ex.: FCB13CRIM), já separadas."""
+    prefixo: str
+    usar: list[Maquina]          # ativas, com tombo no nome e logon recente
+    sem_logon: list[Maquina]     # ativas, mas sem logon há mais de DIAS_SEM_LOGON
+    fora_padrao: list[Maquina]   # ativas, mas o nome não termina em número
+
+
+def prefixo_valido(texto: str) -> str:
+    """O prefixo em maiúsculas, ou "" se não serve (ex.: FCB13CRIM)."""
+    t = (texto or "").strip().upper()
+    return t if _RE_PREFIXO.match(t) else ""
+
+
+def buscar_por_prefixo(prefixo: str) -> list[Maquina]:
+    """Todas as contas cujo nome começa pelo prefixo (inclusive Desabilitadas).
+    O tombo é o número no fim do nome ("" se o nome não termina em número)."""
+    prefixo = prefixo_valido(prefixo)
+    if not prefixo:
+        raise ErroAD("Prefixo inválido (só letras, números e hífen; ex.: FCB13CRIM).")
+    saida = _powershell(_SCRIPT_PREFIXO, {"prefixo": prefixo})
+    maquinas = []
+    for d in (json.loads(saida) if saida else []):
+        if not d:
+            continue
+        resto = d["nome"][len(prefixo):]
+        m = re.search(r"(\d{4,})$", resto)
+        maquinas.append(Maquina(
+            tombo=m.group(1) if m else "", nome=d["nome"], dn=d["dn"],
+            ou=_ou_legivel(d["dn"]), so=d.get("so") or "",
+            ultimo_logon=d.get("logon") or "", ativa=bool(d.get("ativa")),
+            desabilitada=d["dn"].lower().endswith("," + OU_DESABILITADAS.lower())))
+    return sorted(maquinas, key=lambda m: m.nome)
+
+
+def _dias_sem_logon(m: Maquina) -> "int | None":
+    try:
+        quando = datetime.datetime.strptime(m.ultimo_logon, "%d/%m/%Y %H:%M")
+    except ValueError:
+        return None   # nunca logou (ou formato inesperado)
+    return (datetime.datetime.now() - quando).days
+
+
+def maquinas_da_unidade(prefixo: str, dias: int = DIAS_SEM_LOGON) -> Unidade:
+    """As máquinas ATIVAS do prefixo: fora as de Maquinas Desabilitadas e as
+    contas desativadas. Separa as sem logon recente e as de nome fora do padrão."""
+    usar, sem_logon, fora = [], [], []
+    for m in buscar_por_prefixo(prefixo):
+        if m.desabilitada or not m.ativa:
+            continue
+        d = _dias_sem_logon(m)
+        if d is None or d > dias:
+            sem_logon.append(m)
+        elif not m.tombo:
+            fora.append(m)
+        else:
+            usar.append(m)
+    return Unidade(prefixo_valido(prefixo), usar, sem_logon, fora)
 
 
 _SCRIPT_ACAO = r"""

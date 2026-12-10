@@ -70,13 +70,14 @@ def active_directory_page() -> rx.Component:
     conteudo = rx.vstack(
         rx.heading("Active Directory", size="6"),
         rx.text(
-            "Cole os tombos (um por linha ou separados por vírgula). A busca mostra as "
-            "máquinas do AD que têm o tombo no nome; marque as máquinas e escolha "
+            "Cole os tombos (um por linha ou separados por vírgula) ou o prefixo da unidade "
+            "(ex.: FCB13CRIM). A busca mostra as máquinas do AD que têm o tombo no nome "
+            "(ou começam pelo prefixo); marque as máquinas e escolha "
             "para qual OU mover (ex.: Maquinas Desabilitadas) ou excluir. Nada muda sem confirmar.",
             color="#6B7280",
         ),
         rx.text_area(
-            placeholder="333029\n315016, 333236",
+            placeholder="333029\n315016, 333236\n(ou só o prefixo: FCB13CRIM)",
             value=S.entrada,
             on_change=S.set_entrada,
             height=ALTURA_TEXTAREA,

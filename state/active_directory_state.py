@@ -76,14 +76,20 @@ class ActiveDirectoryState(FlowRunnerState, rx.State):
             if self.buscando or self.rodando:
                 return
             tombos = ad.tombos_do_texto(self.entrada)
-            if tombos:
+            # 10/12: sem tombo, o texto pode ser o prefixo da unidade (FCB13CRIM).
+            prefixo = "" if tombos else ad.prefixo_valido(self.entrada)
+            if tombos or prefixo:
                 self.buscando = True
-        if not tombos:
-            yield rx.toast.error("Cole ao menos um tombo.")
+        if not (tombos or prefixo):
+            yield rx.toast.error("Cole ao menos um tombo ou o prefixo da unidade (ex.: FCB13CRIM).")
             return
         yield
         try:
-            maquinas, nao = await asyncio.to_thread(ad.buscar, tombos)
+            if prefixo:
+                maquinas = await asyncio.to_thread(ad.buscar_por_prefixo, prefixo)
+                nao = []
+            else:
+                maquinas, nao = await asyncio.to_thread(ad.buscar, tombos)
         except ad.ErroAD as e:
             async with self:
                 self.buscando = False
@@ -93,14 +99,15 @@ class ActiveDirectoryState(FlowRunnerState, rx.State):
             self.buscando = False
             ativas = [m for m in maquinas if not m.desabilitada]
             com_ativa = {m.tombo for m in ativas}
-            desab = [m.tombo for m in maquinas if m.desabilitada]
+            desab = [m.tombo for m in maquinas if m.desabilitada and m.tombo]
             self.linhas = [LinhaAD(m.tombo, m.nome, m.dn, m.ou, m.so, m.ultimo_logon,
                                    m.desabilitada) for m in ativas]
             self.marcados = []
             self.nao_achados = nao
             self.so_desabilitadas = list(dict.fromkeys(t for t in desab if t not in com_ativa))
             self.desabilitadas_ocultas = list(dict.fromkeys(t for t in desab if t in com_ativa))
-        yield rx.toast.info(f"{len(ativas)} máquina(s) ativa(s) para {len(tombos)} tombo(s).")
+        yield rx.toast.info(f"{len(ativas)} máquina(s) ativa(s) com o prefixo {prefixo}." if prefixo
+                            else f"{len(ativas)} máquina(s) ativa(s) para {len(tombos)} tombo(s).")
 
     @rx.event
     def alternar(self, dn: str):

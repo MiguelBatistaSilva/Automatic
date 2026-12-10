@@ -34,7 +34,7 @@ from typing import Callable
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from services.agente import assistente, cartao, ferramentas, ficha, llm, sessao
-from services.agente.ferramentas import FERRAMENTAS, Acao, ChameDeNovo
+from services.agente.ferramentas import FERRAMENTAS, Acao
 from services.fluxos.flow_itom_pw import Maquina
 
 DOIS_TOMBOS = "Solicito a desmontagem de dois computadores. Tombos 111111 e 222222."
@@ -86,6 +86,27 @@ def _ficha_falsa(pagina, numero, log, recente=True):
         return None
     return ficha.Ficha(numero=numero, secao="SETOR FICTICIO", edificio="Edificio Ficticio",
                        item_b="", categoria="Instalar / Configurar", descricao=descricao)
+
+
+def _ad_falso(prefixo):
+    """O AD do prefixo de teste: 2 boas, 1 sem logon, 1 fora do padrão, 1 em
+    Desabilitadas e 1 desativada (estas duas nem aparecem)."""
+    from services import active_directory as ad
+    prefixo = ad.prefixo_valido(prefixo)
+    if prefixo == "FCB13ERRO":
+        raise ad.ErroAD("Módulo ActiveDirectory (RSAT) não instalado nesta máquina.")
+    if prefixo != "FCB13TESTE":
+        return []
+    hoje = datetime.datetime.now()
+    def maq(nome, dias, ativa=True, ou="OU=Estacoes,OU=FORUM,DC=tj,DC=ce,DC=gov,DC=br"):
+        m = re.search(r"(\d{4,})$", nome[len(prefixo):])
+        return ad.Maquina(m.group(1) if m else "", nome, f"CN={nome},{ou}", "", "",
+                          (hoje - datetime.timedelta(days=dias)).strftime("%d/%m/%Y %H:%M"),
+                          ativa, ou == ad.OU_DESABILITADAS)
+    return [maq("FCB13TESTE111111", 0), maq("FCB13TESTE222222", 10),
+            maq("FCB13TESTE333333", 100), maq("FCB13TESTENB", 1),
+            maq("FCB13TESTE444444", 1, ou=ad.OU_DESABILITADAS),
+            maq("FCB13TESTE555555", 1, ativa=False)]
 
 
 def _itom_falso(tombos, s):
@@ -162,47 +183,78 @@ def _regras() -> list[tuple[str, str]]:
             return f"aviso inesperado: {r.aviso!r}"
         return ""
 
-    def forca(r, *trechos):
-        return pede(r, *trechos) or ("" if isinstance(r, ChameDeNovo) else "não forçou a nova chamada")
+    d = {"conferido": True}
 
-    # Como chega a 2ª chamada, depois do ChameDeNovo, com o técnico de acordo.
-    d = {"descricao": "Desmontagem de computador.", "conferido": True, "_refeita": True}
-    refeita = {"conferido": True, "_refeita": True}
-
-    def descricao_final(r, esperada):
-        """A descrição do 1º filho no cartão (o marcador já trocado pelo tombo)."""
+    def descricao_args(r, esperada):
+        """A descrição que vai para os filhos (com o marcador do tombo)."""
         if isinstance(r, str):
             return f"não montou o cartão: {r}"
-        linha = next((l for l in r.linhas if l.startswith("**Descrição")), "")
-        viu = linha.split("** ", 1)[-1]
+        viu = r.args["descricao"]
         return "" if viu == esperada else f"descrição {viu!r}"
 
-    # Gabarito do técnico (09/11, S2510350).
+    def cartao_ad(r, tombos, *no_aviso):
+        if isinstance(r, str):
+            return f"não montou o cartão: {r}"
+        if r.args["tombos"] != tombos:
+            return f"tombos {r.args['tombos']}"
+        faltam = [t for t in no_aviso if t not in r.aviso]
+        if faltam:
+            return f"o aviso não traz {faltam}: {r.aviso!r}"
+        return "" if any("FCB13TESTE111111" in l for l in r.linhas) else f"sem os nomes: {r.linhas}"
+
+    # 10/12 (pedido dele): a descrição dos filhos é a do pai + o tombo embaixo.
+    da_pai = DOIS_TOMBOS + "\n\nTombo: {{tombo}}"
+    # Gabarito do técnico (09/11, S2510350) — só vale quando o pai não abriu.
     ditada = "Religação e organização de computadores e periféricos. Segue o tombo: {}."
+    longa = "Solicito a desmontagem de dois computadores. " + "Texto comprido. " * 30 + "Tombos 111111 e 222222."
     return [
-        ("descrição com {tombo} (chave simples): vira o tombo, sem 'Tombo:' a mais",
-         descricao_final(_preparar(DOIS_TOMBOS, descricao=ditada.format("{tombo}"), **refeita),
-                         ditada.format("111111"))),
-        ("descrição com {{tombo}}: vira o tombo",
-         descricao_final(_preparar(DOIS_TOMBOS, descricao=ditada.format("{{ tombo }}"),
-                                   **refeita), ditada.format("111111"))),
-        ("descrição sem marcador: o tombo vai no fim",
-         descricao_final(_preparar(DOIS_TOMBOS, **d),
-                         "Desmontagem de computador. Tombo: 111111")),
-        ("descrição com outra chave: devolve para reescrever",
-         pede(_preparar(DOIS_TOMBOS, descricao="Instalação na {sala}.", **refeita), "chaves")),
-        ("com base: o pedido da descrição avisa para não usar o nome da base",
-         forca(_preparar(DOIS_TOMBOS, base="instalação de microcomputador"),
-               "desmontagem", "NÃO use o nome")),
-        ("só o número: devolve o Pedido e força a nova chamada",
-         forca(_preparar(DOIS_TOMBOS), "desmontagem")),
-        ("descrição sem ter visto o Pedido: devolve o Pedido",
-         forca(_preparar(DOIS_TOMBOS, descricao="Instalação de computador.", conferido=True),
-               "desmontagem")),
-        ("descrição conferida: cartão com os tombos do chamado",
+        ("descrição: a do pai + 'Tombo:' embaixo",
+         descricao_args(_preparar(DOIS_TOMBOS), da_pai)),
+        ("descrição: sem o bloco de dados do usuário, com as quebras de linha",
+         descricao_args(_preparar("Desmontagem de dois computadores.\nTombos 111111 e 222222."
+                                  "\n\nMatrícula: 12345\nNome: Fulano de Tal\nCPF: 000.000.000-00"),
+                        "Desmontagem de dois computadores.\nTombos 111111 e 222222."
+                        "\n\nTombo: {{tombo}}")),
+        ("descrição: a que a IA escreveu é ignorada se o pai tem descrição",
+         descricao_args(_preparar(DOIS_TOMBOS, descricao="Instalação de computador."), da_pai)),
+        ("descrição com base: continua a do pai",
+         descricao_args(_preparar(DOIS_TOMBOS, base="instalação de microcomputador"), da_pai)),
+        ("cartão mostra só o começo da descrição do pai",
+         "" if (lambda r: not isinstance(r, str) and any(
+             "…" in l and "Tombo: 111111" in l and len(l) < 320 for l in r.linhas))(
+             _preparar(longa)) else "a descrição longa não foi encurtada no cartão"),
+        ("pai não abriu: a ditada com {tombo} vira o tombo",
+         descricao_args(_preparar(None, tombos=["444444", "555555"],
+                                  descricao=ditada.format("{tombo}")),
+                        ditada.format("{{tombo}}"))),
+        ("pai não abriu: a ditada sem marcador ganha o tombo no fim",
+         descricao_args(_preparar(None, tombos=["444444", "555555"],
+                                  descricao="Desmontagem de computador."),
+                        "Desmontagem de computador. Tombo: {{tombo}}")),
+        ("pai não abriu, ditada com outra chave: devolve para reescrever",
+         pede(_preparar(None, tombos=["444444", "555555"], descricao="Instalação na {sala}."),
+              "chaves")),
+        ("pai não abriu e sem descrição: pergunta o texto",
+         pede(_preparar(None, tombos=["444444", "555555"]), "qual texto")),
+        ("descrição do pai: cartão com os tombos do chamado",
          cartao_com(_preparar(DOIS_TOMBOS, **d), ["111111", "222222"])),
-        ("sem tombos, com equipamento: pede os tombos",
-         pede(_preparar(SEM_TOMBO), "tombos")),
+        ("sem tombos, com equipamento: pede os tombos ou o prefixo",
+         pede(_preparar(SEM_TOMBO), "tombos", "prefixo")),
+        ("sem tombos + prefixo: tombos das ativas no AD, com os de fora no aviso",
+         cartao_ad(_preparar(SEM_TOMBO, prefixo="fcb13teste"), ["111111", "222222"],
+                   "FCB13TESTE333333", "FCB13TESTENB")),
+        ("prefixo sem máquina ativa: diz que não achou",
+         pede(_preparar(SEM_TOMBO, prefixo="FCB13VAZIO"), "Nenhuma máquina ativa")),
+        ("AD fora (sem RSAT): pede os tombos",
+         pede(_preparar(SEM_TOMBO, prefixo="FCB13ERRO"), "Não consegui consultar o AD", "tombos")),
+        ("prefixo inválido: não consulta o AD",
+         pede(_preparar(SEM_TOMBO, prefixo="13"), "inválido")),
+        ("tombos na descrição + prefixo: usa a descrição e avisa",
+         cartao_com(_preparar(DOIS_TOMBOS, prefixo="FCB13TESTE"), ["111111", "222222"],
+                    "não foi consultado")),
+        ("sem equipamento + prefixo: usa o AD, com aviso",
+         cartao_ad(_preparar(SEM_EQUIPAMENTO, prefixo="FCB13TESTE"), ["111111", "222222"],
+                   "não cita equipamento")),
         ("sem equipamento: avisa que não parece caso de desmembrar",
          pede(_preparar(SEM_EQUIPAMENTO), "não cita equipamento", "PJe")),
         ("sem equipamento, técnico insiste com tombos: cartão com aviso",
@@ -428,6 +480,8 @@ def main() -> int:
     sessao.Sessao = SessaoFalsa
     ficha.ler_ficha = _ficha_falsa
     ferramentas.base._itom = _itom_falso
+    from services import active_directory
+    active_directory.buscar_por_prefixo = _ad_falso   # nada aqui fala com o AD
 
     falhas = 0
     if not a.so_ia:

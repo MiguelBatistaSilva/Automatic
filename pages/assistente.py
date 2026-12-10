@@ -16,7 +16,7 @@ from components.botoes import botao_primario
 from components.log_console import log_console
 
 _SUGESTOES = [
-    "Desmembre o 1234567 com os tombos 333284 e 333288, descrição \"Troca de peça\", aplicando a base do Kaspersky",
+    "Desmembra o R1234567 com a base de instalação, unidade FCB15CRIM",
     "Coloque os chamados 1234567 e 1234568 em Aguardando Info do Fornecedor: peça solicitada",
     "Qual o SLA do chamado 1234567?",
     "Analisa a minha fila",
