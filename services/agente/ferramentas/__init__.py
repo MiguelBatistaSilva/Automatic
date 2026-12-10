@@ -95,7 +95,6 @@ _ORDEM = (
     "info_recebida_usuario",
     "info_recebida_fornecedor",
     "configurar_filas",
-    "analisar_sla",
     "gerar_termo",
     "gerar_termo_demanda",
 )

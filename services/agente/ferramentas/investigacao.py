@@ -2,8 +2,9 @@
 services/agente/ferramentas/investigacao.py — Só leitura.
 
 As investigações (o resultado volta para a IA decidir o próximo passo:
-achar o chamado pelo nome, SLA, triagem, máquina no Itom) e a consulta
-que vai direto para a tela (SLA). Nada aqui grava no Assyst.
+achar o chamado pelo nome, SLA, triagem, máquina no Itom).
+10/12: a consulta de SLA em cartão saiu (só o verificar_sla). Nada aqui
+grava no Assyst.
 12/11: busca e análise POR FILA (flow_minhafila_pw.FILAS_ASSYST): o técnico
 diz a fila ("analisa a minha fila", "o chamado do Marcos na fila Demais
 Capital"); sem fila, a busca olha a Minha Fila e depois a 2N CATI FCB.
@@ -12,60 +13,19 @@ consultar_minha_fila (cartão "Minha Fila") saiu em 10/11.
 
 from services.agente.ferramentas import base
 from services.agente.ferramentas.base import (
-    Acao,
     Ferramenta,
     _CHAMADOS,
     _FILA,
     _lista,
     _sem_acento,
 )
-from services.agente.sessao import NAO_TENTADO, Resultado, Sessao
+from services.agente.sessao import Sessao
 from services.regras.sla_engine import FILAS, FILA_PADRAO
 
 
-# --------------------------------------------------------------------------- #
-# Só leitura — SLA
-# --------------------------------------------------------------------------- #
-
-def _prep_sla(args: dict) -> "Acao | str":
-    chamados = _lista(args.get("chamados"))
-    if not chamados:
-        return "Falta a lista de chamados para analisar."
-    fila = args.get("fila") or FILA_PADRAO
-    if fila not in FILAS:
-        return f"Fila desconhecida: '{fila}'. Filas válidas: {', '.join(FILAS)}."
-    return Acao(ferramenta="analisar_sla", args={"chamados": chamados, "fila": fila},
-                titulo="Análise de SLA", linhas=[], escreve=False)
-
-
-def _exec_sla(a, s: Sessao) -> Resultado:
-    """Analisa o SLA de cada chamado, na página da sessão."""
-    from services.assyst.browser_pw import _usuario_afetado_pw
-    from services.fluxos.flow_sla_pw import extrair_historico_chamado
-    from services.regras.sla_engine import calcular_sla
-
-    page = s.pagina()
-    linhas = [f"**SLA — fila {a['fila']}**"]
-    todos_ok = True
-    for numero in a["chamados"]:
-        if s.parou:
-            todos_ok = False
-            linhas.append(f"- ⏸ {numero} — {NAO_TENTADO}")
-            continue
-        s.log(f"Analisando o SLA de {numero}...", "status")
-        historico = s.ler(lambda: extrair_historico_chamado(page, numero, s.log))
-        if historico is None:
-            todos_ok = False
-            linhas.append(f"- ❌ {numero} — não consegui abrir o chamado ou ler o histórico")
-            continue
-        _usuario_afetado_pw(page)  # garante a tela do chamado (como no bot)
-        r = calcular_sla(historico, a["fila"])
-        icone = "🔴" if r.get("estourado") else "🟢"
-        linhas.append(f"- {icone} **{numero}** — {r.get('mensagem', '--')} "
-                      f"(gasto {r.get('tempo_gasto_str', '--')}, resta "
-                      f"{r.get('tempo_restante_str', '--')})")
-    return Resultado("\n".join(linhas), ok=todos_ok)
-
+# 10/12: saiu o "analisar_sla" (cartão para confirmar uma consulta, e a
+# frase "Vou análise de sla."). Pergunta de SLA = verificar_sla: consulta na
+# hora e a IA responde direto ("O R... está no prazo, restam 2h10").
 
 # --------------------------------------------------------------------------- #
 # Investigação — leituras cujo resultado volta para a IA (2026-10-01)
@@ -272,6 +232,10 @@ FERRAMENTAS: list[Ferramenta] = [
         {"type": "object", "properties": {
             "chamados": _CHAMADOS,
             "fila": _FILA,
+            # 10/12: com true, o sistema responde o SLA sozinho, sem outra ida à IA.
+            "so_consulta": {"type": "boolean", "description":
+                            "true se o técnico SÓ perguntou o SLA (nada mais a fazer "
+                            "no pedido)."},
         }, "required": ["chamados"]},
         preparar=lambda a: "", investiga=_inv_verificar_sla,
         dominio="chamados",
@@ -297,15 +261,5 @@ FERRAMENTAS: list[Ferramenta] = [
         }, "required": ["tombos"]},
         preparar=lambda a: "", investiga=_inv_consultar_maquina,
         dominio=("chamados", "termos", "requisicao"),
-    ),
-    Ferramenta(
-        "analisar_sla",
-        "Mostra ao técnico o SLA (gasto/restante) dos chamados (só leitura).",
-        {"type": "object", "properties": {
-            "chamados": _CHAMADOS,
-            "fila": _FILA,
-        }, "required": ["chamados"]},
-        preparar=_prep_sla, executar=_exec_sla,
-        dominio="chamados",
     ),
 ]

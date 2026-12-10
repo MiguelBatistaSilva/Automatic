@@ -32,6 +32,11 @@ from services.agente.ferramentas import (
 # limite de 8.000/minuto do plano grátis.
 _MAX_VOLTAS = 8
 
+# Um item do verificar_sla com tempo calculado (10/12). "Sem historico para
+# calcular." e "não consegui ler" não casam: aí quem responde é a IA.
+_SLA_COM_TEMPO = re.compile(r"\S+: (NO PRAZO — RESTAM|ESTOURADO — ESTOURADO há) \S")
+
+
 def _frase_final(achados: list[str], acoes: list[Acao]) -> str:
     """A frase acima do cartão, escrita pelo código (02/10): o que a
     investigação achou + o que vai ser feito. Ex.: 'O R2451960 está no prazo
@@ -281,6 +286,7 @@ def responder(historico: list[dict], matricula: str = "", senha: str = "",
     terminou = False          # o modelo marcou ultima_acao=true
     forcar = ""               # ferramenta que a próxima resposta tem que chamar
     refeitas: set[str] = set()  # as que já devolveram ChameDeNovo neste turno
+    sla_direto = ""           # saída do verificar_sla com so_consulta (10/12)
 
     def resposta(texto: str, com_acoes: bool = True) -> Resposta:
         a = acoes if com_acoes else []
@@ -408,12 +414,21 @@ def responder(historico: list[dict], matricula: str = "", senha: str = "",
                                         "saida": _curto(saida, 200)})
                 if nome == "verificar_sla":
                     achados.append(saida)
+                    if args.get("so_consulta") is True and len(chamadas) == 1:
+                        sla_direto = saida
                 msgs.append({"role": "tool", "tool_call_id": c["id"], "content": saida})
             # O modelo marcou o último passo: plano pronto SEM mais uma ida à
             # IA só para a frase final (cortada em 02/10 — era a ida que
             # estourava o limite da Groq; ver ferramentas._com_ultima_acao).
             if terminou and acoes and not faltou:
                 return resposta(_frase_final(achados, acoes))
+            # 10/12: o técnico SÓ perguntou o SLA — a frase sai do código, sem
+            # mais uma ida à IA (~8 mil tokens). Se algum chamado não foi lido,
+            # a IA explica (segue o fluxo normal).
+            if sla_direto and not acoes and all(
+                    _SLA_COM_TEMPO.match(i) for i in sla_direto.split("; ")):
+                return resposta(_frase_final([sla_direto], []))
+            sla_direto = ""
         if acoes and not faltou:
             return resposta("")
         return resposta("Não consegui concluir o pedido. Pode reformular?", com_acoes=False)
