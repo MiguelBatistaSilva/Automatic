@@ -14,6 +14,7 @@ as funções E as entradas `Ferramenta(...)` do seu assunto:
   por_fila.py      Corrigir Item B e Adicionar Itom por fila + técnico
   lotes.py         Retomar um lote pela metade (lista os pendentes do técnico)
   termos.py        termo de responsabilidade e termo de demanda
+  ad.py            Active Directory: consultar, mover de OU, excluir (10/12)
   __init__.py      junta o catálogo (FERRAMENTAS), esquemas para a IA, executar
 
 Ferramenta nova: entra na lista FERRAMENTAS do arquivo do assunto e, se a
@@ -42,7 +43,7 @@ gravar só com confirmação).
 
 from services.agente.sessao import ErroSessao, Resultado, Sessao
 from services.agente.ferramentas import (
-    acoes, base, bases, despacho, investigacao, lotes, por_fila, requisicao, termos,
+    acoes, ad, base, bases, despacho, investigacao, lotes, por_fila, requisicao, termos,
 )
 from services.agente.ferramentas.base import Acao, ChameDeNovo, Ferramenta
 
@@ -97,6 +98,9 @@ _ORDEM = (
     "configurar_filas",
     "gerar_termo",
     "gerar_termo_demanda",
+    "consultar_ad",
+    "mover_maquina_ad",
+    "excluir_maquina_ad",
 )
 
 
@@ -110,7 +114,7 @@ def _montar(*listas: list[Ferramenta]) -> dict[str, Ferramenta]:
 FERRAMENTAS: dict[str, Ferramenta] = _montar(
     investigacao.FERRAMENTAS, bases.FERRAMENTAS, requisicao.FERRAMENTAS,
     acoes.FERRAMENTAS, despacho.FERRAMENTAS, termos.FERRAMENTAS,
-    por_fila.FERRAMENTAS, lotes.FERRAMENTAS,
+    por_fila.FERRAMENTAS, lotes.FERRAMENTAS, ad.FERRAMENTAS,
 )
 
 
@@ -165,6 +169,11 @@ def _dominios_de(f: Ferramenta) -> set[str]:
     return {f.dominio} if isinstance(f.dominio, str) else set(f.dominio)
 
 
+def _qtd_maquinas(a: Acao) -> str:
+    ms = a.args.get("maquinas") or []
+    return f"a {ms[0]['nome']}" if len(ms) == 1 else f"{len(ms)} máquinas"
+
+
 def frase_do_plano(acoes: list[Acao]) -> str:
     """'Vou programar o R1 para 03/10 às 14:00 e colocar o R2 aguardando
     fornecedor.' — escrita pelo CÓDIGO a partir do plano (antes era uma ida
@@ -212,6 +221,10 @@ def frase_do_plano(acoes: list[Acao]) -> str:
         elif f == "gerar_termo":
             ref = f" do {a.args['chamado']}" if a.args.get("chamado") else ""
             partes.append(f"gerar o termo de responsabilidade{ref}")
+        elif f == "mover_maquina_ad":
+            partes.append(f"mover {_qtd_maquinas(a)} para {a.titulo.split(' para ', 1)[1]} no AD")
+        elif f == "excluir_maquina_ad":
+            partes.append(f"excluir {_qtd_maquinas(a)} do AD")
         else:
             partes.append(a.titulo.lower())
     if not partes:

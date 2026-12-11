@@ -61,7 +61,10 @@ def _ou_legivel(dn: str) -> str:
 
 
 def _powershell(script: str, params: dict) -> str:
+    # 11/12: sem $ProgressPreference, o "Carregando o módulo Active Directory"
+    # vinha como XML (CLIXML) no stderr e escondia a mensagem real do erro.
     cabeca = ("$ErrorActionPreference = 'Stop'\n"
+              "$ProgressPreference = 'SilentlyContinue'\n"
               "[Console]::OutputEncoding = [Text.Encoding]::UTF8\n"
               "try {\n"
               "  Import-Module ActiveDirectory\n"
@@ -80,10 +83,14 @@ def _powershell(script: str, params: dict) -> str:
     except subprocess.TimeoutExpired:
         raise ErroAD(f"O AD não respondeu em {_TIMEOUT_S} s.")
     if r.returncode != 0:
-        msg = r.stderr.decode("utf-8", "replace").strip() or "erro sem mensagem"
+        # Fora as linhas de CLIXML ("#< CLIXML" e "<Objs ...>"): sobra a
+        # mensagem que o catch do script escreveu.
+        linhas = [l.strip() for l in r.stderr.decode("utf-8", "replace").splitlines()
+                  if l.strip() and not l.lstrip().startswith(("#< CLIXML", "<Objs", "<Obj"))]
+        msg = linhas[-1] if linhas else "erro sem mensagem"
         if "ActiveDirectory" in msg and "module" in msg.lower():
             msg = "Módulo ActiveDirectory (RSAT) não instalado nesta máquina."
-        raise ErroAD(msg.splitlines()[-1] if msg else msg)
+        raise ErroAD(msg)
     return r.stdout.decode("utf-8", "replace").strip()
 
 
@@ -189,6 +196,54 @@ def buscar_por_prefixo(prefixo: str) -> list[Maquina]:
     return sorted(maquinas, key=lambda m: m.nome)
 
 
+# --------------------------------------------------------------------------- #
+# Máquina pelo NOME exato (10/12, Castiel: "move a FCB15CRIM333284 para...")
+# --------------------------------------------------------------------------- #
+
+# Nome de computador no AD: até 15 caracteres, letras/dígitos/hífen, ao menos
+# uma letra (vai dentro do -Filter do PowerShell).
+_RE_NOME = re.compile(r"^(?=.*[A-Z])[A-Z0-9-]{2,15}$")
+
+_SCRIPT_NOMES = r"""
+  $r = foreach ($n in $p.nomes) {
+    Get-ADComputer -Filter "Name -eq '$n'" -Properties OperatingSystem,LastLogonDate |
+      ForEach-Object {
+        [pscustomobject]@{
+          nome = $_.Name; dn = $_.DistinguishedName
+          so = [string]$_.OperatingSystem; ativa = [bool]$_.Enabled
+          logon = $(if ($_.LastLogonDate) { $_.LastLogonDate.ToString('dd/MM/yyyy HH:mm') } else { '' })
+        }
+      }
+  }
+  ConvertTo-Json -InputObject @($r) -Compress -Depth 3
+"""
+
+
+def nome_valido(texto: str) -> str:
+    """O nome em maiúsculas, ou "" se não serve (ex.: FCB15CRIM333284)."""
+    t = (texto or "").strip().upper()
+    return t if _RE_NOME.match(t) else ""
+
+
+def buscar_por_nome(nomes: list[str]) -> dict[str, Maquina]:
+    """nome → Máquina, só os que existem no AD (nome inválido é ignorado)."""
+    nomes = [n for n in map(nome_valido, nomes) if n]
+    if not nomes:
+        return {}
+    saida = _powershell(_SCRIPT_NOMES, {"nomes": nomes})
+    achadas = {}
+    for d in (json.loads(saida) if saida else []):
+        if not d:
+            continue
+        t = re.search(r"(\d{4,})$", d["nome"])
+        achadas[d["nome"].upper()] = Maquina(
+            tombo=t.group(1)[-6:] if t else "", nome=d["nome"], dn=d["dn"],
+            ou=_ou_legivel(d["dn"]), so=d.get("so") or "",
+            ultimo_logon=d.get("logon") or "", ativa=bool(d.get("ativa")),
+            desabilitada=d["dn"].lower().endswith("," + OU_DESABILITADAS.lower()))
+    return achadas
+
+
 def _dias_sem_logon(m: Maquina) -> "int | None":
     try:
         quando = datetime.datetime.strptime(m.ultimo_logon, "%d/%m/%Y %H:%M")
@@ -225,13 +280,13 @@ _SCRIPT_ACAO = r"""
 """
 
 
-def _registrar(m: Maquina, acao: str, ok: bool, detalhe: str) -> None:
+def _registrar(m: Maquina, acao: str, ok: bool, detalhe: str, usuario: str = "") -> None:
     try:
         with db.transacao() as con:
             con.execute(
                 "INSERT INTO ad_registro (usuario, acao, maquina, dn, ok, detalhe) "
                 "VALUES (?, ?, ?, ?, ?, ?)",
-                (getpass.getuser(), acao, m.nome, m.dn, int(ok), detalhe),
+                (usuario or getpass.getuser(), acao, m.nome, m.dn, int(ok), detalhe),
             )
     except Exception:
         pass   # o registro não pode impedir de dizer o resultado na tela
@@ -242,23 +297,29 @@ def nome_destino(chave: str) -> str:
     return _ou_legivel("CN=x," + DESTINOS[chave])
 
 
-def mover(m: Maquina, chave: str) -> None:
-    """Move a conta da máquina para a OU do destino (DESTINOS). Erro → ErroAD."""
+def ja_no_destino(m: Maquina, chave: str) -> bool:
+    return m.dn.lower().endswith("," + DESTINOS[chave].lower())
+
+
+def mover(m: Maquina, chave: str, usuario: str = "") -> None:
+    """Move a conta da máquina para a OU do destino (DESTINOS). Erro → ErroAD.
+    `usuario`: quem pediu, no registro (o Castiel passa o técnico; vazio =
+    login do Windows)."""
     destino = DESTINOS[chave]
-    if m.dn.lower().endswith("," + destino.lower()):
+    if ja_no_destino(m, chave):
         raise ErroAD(f"já está em {nome_destino(chave)}")
-    _executar(m, "mover", {"destino": destino})
+    _executar(m, "mover", {"destino": destino}, usuario)
 
 
-def excluir(m: Maquina) -> None:
+def excluir(m: Maquina, usuario: str = "") -> None:
     """Apaga a conta da máquina do AD. Erro → ErroAD."""
-    _executar(m, "excluir", {})
+    _executar(m, "excluir", {}, usuario)
 
 
-def _executar(m: Maquina, acao: str, extra: dict) -> None:
+def _executar(m: Maquina, acao: str, extra: dict, usuario: str = "") -> None:
     try:
         _powershell(_SCRIPT_ACAO, {"acao": acao, "dn": m.dn, **extra})
     except ErroAD as e:
-        _registrar(m, acao, False, str(e))
+        _registrar(m, acao, False, str(e), usuario)
         raise
-    _registrar(m, acao, True, extra.get("destino", ""))
+    _registrar(m, acao, True, extra.get("destino", ""), usuario)

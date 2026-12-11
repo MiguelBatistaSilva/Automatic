@@ -216,6 +216,9 @@ def _status(nome: str, args: dict) -> tuple[str, str]:
     if nome == "consultar_maquina":
         tombos = _lista_curta(_lista(args.get("tombos")), 4)
         return (f"Buscando o tombo {tombos} no Itom...", f"Consultou o Itom (tombo {tombos})")
+    if nome == "consultar_ad":
+        alvo = args.get("prefixo") or _lista_curta(_lista(args.get("tombos")), 4)
+        return f"Consultando {alvo} no AD...", f"Consultou o AD ({alvo})"
     if nome == "listar_bases_conhecimento":
         filtro = f" ('{args['filtro']}')" if args.get("filtro") else ""
         return "Consultando as bases de conhecimento...", f"Consultou as bases de conhecimento{filtro}"
@@ -339,6 +342,10 @@ def responder(historico: list[dict], matricula: str = "", senha: str = "",
                     saida = f.local(args)
                     consultas += 1
                     atividade.append(feito)
+                    # 10/12: "move ESSA máquina" na mensagem seguinte precisa
+                    # dos nomes que o AD devolveu (dado de máquina, sem LGPD).
+                    if nome == "consultar_ad":
+                        lembrar.append(f"AD: {_curto(saida, 800)}")
                 elif f.investiga:
                     if not matricula or not senha:
                         saida = ("Não dá para consultar o Assyst: credenciais não "

@@ -49,6 +49,10 @@ DOMINIOS: dict[str, re.Pattern] = {
         r"(configur|cri[ae]|adicion|mont|cadastr|coloc)\w*\b(?:(?!chamad).){0,40}\bfilas?\b"
         r"|\bfilas?\b.{0,60}\b(configurad|criad|adicionad|cadastrad)"
         r"|\bfilas?\b.{0,40}\bno (meu )?(assyst|menu)\b|perfil de coluna"),
+    # Active Directory (10/12): consultar_ad, mover_maquina_ad, excluir_maquina_ad.
+    # "ou" sozinho não (é a conjunção); "OU tal" vem junto de "move"/"AD".
+    "maquinas": re.compile(
+        r"\bad\b|active directory|desabilitad|\bestacoes\b|juizes capital"),
     # Termo de Responsabilidade de Instalação e Termo de Tarefa de Demanda (10/10).
     "termos": re.compile(
         r"\btermos?\b|\bbackup\b|troca de (maquina|micro|computador|equipamento|pc)"
