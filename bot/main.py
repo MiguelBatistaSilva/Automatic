@@ -5,7 +5,6 @@ Desde 05/11 o bot é só o Assistente: o técnico escreve o pedido, sem comando.
 comandos que sobraram são de configuração:
     bot/commands/cmd_credencial.py      /credencial
     bot/commands/cmd_assistente.py      texto solto (Assistente/IA), /chave, /modelo, /nova
-    bot/commands/cmd_sentry.py          lista do Sentry Mode + Fix pelos botões (04/12)
 
 Este arquivo NAO tem regra de fluxo. Ele so le o token do Cofre do Windows, diz
 quais comandos existem e encaminha o texto solto.
@@ -17,7 +16,6 @@ Quem liga normalmente é a tela do Assistente (services/bot_processo.py). Rodar 
     python -m bot.main             producao — tudo vale
     python -m bot.main --teste     o Assistente nao salva nada no Assyst
 """
-import asyncio
 import os
 import sys
 
@@ -39,7 +37,7 @@ from telegram.ext import (  # noqa: E402
     filters,
 )
 
-from bot.commands import cmd_assistente, cmd_credencial, cmd_sentry  # noqa: E402
+from bot.commands import cmd_assistente, cmd_credencial  # noqa: E402
 from bot.services import credencial_servico  # noqa: E402
 from bot.comum import WIZARD, liberado, log_bot  # noqa: E402
 from services.agente import agendados  # noqa: E402
@@ -127,8 +125,8 @@ async def _ao_subir(app: Application) -> None:
     """Inícios agendados, do bot e do app. No --teste nada é salvo, então não roda."""
     if not cmd_assistente.TESTE:
         agendados.iniciar_vigia()
-    # 04/12: lista do Sentry Mode (a varredura é a do app); no --teste o Fix só simula
-    cmd_sentry.TAREFA = asyncio.get_running_loop().create_task(cmd_sentry.vigiar(app))
+    # 11/12: a lista do Sentry Mode com o Fix pelo Telegram (04/12) saiu, por
+    # decisão dele: corrigir chamado é só no Jarvis (página Sentry Mode).
 
 
 def main() -> None:
@@ -155,7 +153,6 @@ def main() -> None:
     app.add_handler(CallbackQueryHandler(cmd_assistente.acionar, pattern=r"^ag:\d+:\w+$"))
     app.add_handler(CallbackQueryHandler(cmd_assistente.escolher_plataforma, pattern=r"^agk:\w+$"))
     app.add_handler(CallbackQueryHandler(cmd_assistente.escolher_modelo, pattern=r"^agm:\w+$"))
-    app.add_handler(CallbackQueryHandler(cmd_sentry.botao, pattern=r"^sn:"))
 
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, texto_solto))
     app.add_handler(MessageHandler(filters.Document.ALL, documento_solto))
