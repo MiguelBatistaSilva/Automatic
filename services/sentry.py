@@ -61,6 +61,7 @@ log = logging.getLogger("sentry")
 @dataclasses.dataclass
 class Proposta:
     chamado: str
+    secao: str = ""              # 11/12: para o técnico conferir na tela
     edificio_atual: str = ""
     edificio_novo: str = ""      # "" = não mexe
     item_b_atual: str = ""
@@ -308,7 +309,8 @@ def propor(f, tombo_nao_achado: str = "") -> "Proposta | None":
 
     t = triar_ficha(f)
     e, b = t.edificio, t.item_b
-    p = Proposta(chamado=f.numero, edificio_atual=f.edificio, item_b_atual=f.item_b)
+    p = Proposta(chamado=f.numero, secao=f.secao, edificio_atual=f.edificio,
+                 item_b_atual=f.item_b)
     motivos = []
     if e.por_definir:
         # 03/12: o Edifício é onde o atendimento acontece — a descrição manda.

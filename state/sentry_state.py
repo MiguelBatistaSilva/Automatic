@@ -21,6 +21,7 @@ from state.flow_runner import FlowRunnerState, LogLine
 @dataclasses.dataclass
 class LinhaSentry:
     chamado: str
+    secao: str         # 11/12: o nome da seção do chamado
     edificio: str      # "atual → novo" ou "" (não mexe)
     item_b: str
     motivo: str
@@ -34,7 +35,7 @@ def _seta(atual: str, novo: str) -> str:
 
 
 def _linha(p) -> LinhaSentry:
-    return LinhaSentry(p.chamado, _seta(p.edificio_atual, p.edificio_novo),
+    return LinhaSentry(p.chamado, p.secao, _seta(p.edificio_atual, p.edificio_novo),
                        _seta(p.item_b_atual, p.item_b_novo), p.motivo, p.status, p.erro,
                        p.confirmar)
 

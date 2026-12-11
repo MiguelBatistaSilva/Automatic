@@ -8,6 +8,7 @@ Todas passam pelo cartão de confirmação antes de rodar.
 """
 
 import datetime
+import re
 from typing import Callable
 
 from services.agente import agendados
@@ -508,6 +509,19 @@ def _prep_resolver(args: dict) -> "Acao | str":
     return r
 
 
+# O aviso do flow_corrigir_chamado_pw quando o tombo da descrição não existe no
+# Assyst e o Item B continua IC NÃO LOCALIZADO. Só esse caso deixa resolver:
+# tombo com VÁRIOS itens ("escolha na mão") e Item B vazio continuam travando.
+_RE_TOMBO_FORA = re.compile(
+    r"^não corrigido: tombo (\d+) não localizado no Assyst; "
+    r"mantive o Item B atual \(IC NÃO LOCALIZADO\)$")
+
+
+def _tombo_fora_do_assyst(corr: tuple[bool, str]) -> bool:
+    ok, texto = corr
+    return ok and bool(_RE_TOMBO_FORA.search(texto))
+
+
 def _exec_resolver(a, s: Sessao) -> Resultado:
     from services.fluxos.flow_resolver_pw import resolver_chamado
     # Retoma e corrige antes (30/10). Só resolve com TUDO certo (16/11): falha
@@ -533,10 +547,15 @@ def _exec_resolver(a, s: Sessao) -> Resultado:
                 linhas.append(f"- {numero} — Resolver não simulado: depende da retomada salva")
                 continue
         corr = correcoes.get(numero.strip().upper())
-        if corr and marca_correcao(*corr) != "✅":
+        if corr and _tombo_fora_do_assyst(corr):
+            # 11/12 (pedido dele): IC NÃO LOCALIZADO serve quando o tombo não
+            # está no Assyst — resolve e avisa (visto no 2219391).
+            linhas.append(f"- ⚠️ {numero} — Item B ficou IC NÃO LOCALIZADO "
+                          f"(tombo {_RE_TOMBO_FORA.search(corr[1])[1]} não está no Assyst)")
+        elif corr and marca_correcao(*corr) != "✅":
             linhas.append(f"- {_ok_falha(False)} {numero} — NÃO resolvido: {corr[1]}")
             continue
-        if corr:
+        elif corr:
             linhas.append(f"- Corrigido {numero} — {corr[1]}")
         s.log(f"Resolvendo o chamado {numero}...", "status")
         try:

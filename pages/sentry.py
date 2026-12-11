@@ -21,6 +21,9 @@ _TRAVADO = SentryState.rodando | SentryState.ocupado
 def _celulas(l: rx.Var) -> list[rx.Component]:
     return [
         rx.table.cell(l.chamado, font_weight="bold"),
+        # 11/12: a seção ajuda a conferir o Edifício na correção manual.
+        rx.table.cell(rx.text(rx.cond(l.secao != "", l.secao, "—"), size="1"),
+                      max_width="260px"),
         rx.table.cell(rx.cond(l.edificio != "", l.edificio, "—")),
         rx.table.cell(rx.cond(l.item_b != "", l.item_b, "—")),
         rx.table.cell(rx.text(l.motivo, size="1",
@@ -48,7 +51,7 @@ def _linha_feita(l: rx.Var) -> rx.Component:
 
 
 def _tabela(linhas, linha, marcar: bool) -> rx.Component:
-    titulos = ["Chamado", "Edifício", "Item B", "Por quê", "Resultado"]
+    titulos = ["Chamado", "Seção", "Edifício", "Item B", "Por quê", "Resultado"]
     return rx.table.root(
         rx.table.header(rx.table.row(
             *([rx.table.column_header_cell("")] if marcar else []),
