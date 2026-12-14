@@ -94,3 +94,5 @@ Colunas: nome, fila.
 | Victor Alison da Silva | 2N CATI TJ |
 | Filipe de Lima Silva | 2N CATI Polo Maracanaú |
 | Pedro Vitor Rocha da Silva | 2N CATI TJ |
+| Ricardo Junior Pereira da Silva | 2N CATI Demais Capitais |
+| Ana Ravely Fernandes dos Santos | 2N CATI Demais Capital |

@@ -16,6 +16,8 @@ from components.theme import TAMANHO_BOTAO
 from services import plantoes
 from state.plantoes_state import PlantoesState
 
+_LISTA_TECNICOS = "plantoes-tecnicos"
+
 
 def _dia(l: rx.Var) -> rx.Component:
     return rx.card(
@@ -31,11 +33,18 @@ def _dia(l: rx.Var) -> rx.Component:
                 align="center",
                 width="100%",
             ),
-            rx.select(
-                PlantoesState.tecnicos,
-                value=l.tecnico,
-                placeholder="Escolha o técnico",
-                on_change=lambda v: PlantoesState.definir(l.local, l.dia, "tecnico", v),
+            # 14/12: campo com sugestões (datalist) no lugar do select: ao
+            # digitar, a lista mostra só os nomes que batem. Não controlado
+            # (default_value + key) para a releitura a cada 3 s não atropelar
+            # o que está sendo digitado; a key muda quando o valor salvo muda.
+            rx.input(
+                default_value=l.tecnico,
+                key=l.local + l.dia + l.tecnico + PlantoesState.rev.to_string(),
+                placeholder="Digite o nome do técnico",
+                custom_attrs={"list": _LISTA_TECNICOS},
+                auto_complete=False,
+                on_change=lambda v: PlantoesState.escolher_tecnico(l.local, l.dia, v),
+                on_blur=lambda v: PlantoesState.confirmar_tecnico(l.local, l.dia, v),
                 disabled=PlantoesState.travada,
                 width="100%",
             ),
@@ -346,6 +355,10 @@ def plantoes_page() -> rx.Component:
         _resultados(),
         rx.heading("Registro de Execução", size="4", margin_top="0.5em"),
         log_console(PlantoesState.logs),
+        rx.el.datalist(
+            rx.foreach(PlantoesState.tecnicos, lambda t: rx.el.option(value=t)),
+            id=_LISTA_TECNICOS,
+        ),
         spacing="4",
         width="100%",
     )

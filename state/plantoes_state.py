@@ -62,6 +62,7 @@ class PlantoesState(rx.State):
     linhas: list[LinhaPlantao] = []
     dias: list[DiaPlantao] = []
     tecnicos: list[str] = []
+    rev: int = 0   # entra na key dos campos de técnico para recarregá-los
     supervisor: str = ""
     supervisor_nac: str = ""
     # Pop-up "Cadastrar matrículas" (23/11): rascunho, só grava no Salvar.
@@ -181,6 +182,37 @@ class PlantoesState(rx.State):
     @rx.event
     def definir(self, local: str, dia: str, campo: str, valor: str):
         return self._depois(plantoes.definir(local, dia, campo, valor))
+
+    def _tecnico_exato(self, valor: str) -> str | None:
+        v = " ".join(valor.split()).casefold()
+        return next((t for t in self.tecnicos if t.casefold() == v), None)
+
+    def _salvo(self, local: str, dia: str) -> str:
+        return next((l.tecnico for l in self.linhas if l.local == local and l.dia == dia), "")
+
+    @rx.event
+    def escolher_tecnico(self, local: str, dia: str, valor: str):
+        """A cada tecla: só grava quando o texto é exatamente um técnico
+        (o que acontece ao clicar numa sugestão)."""
+        nome = self._tecnico_exato(valor)
+        if nome and nome != self._salvo(local, dia):
+            return self.definir(local, dia, "tecnico", nome)
+
+    @rx.event
+    def confirmar_tecnico(self, local: str, dia: str, valor: str):
+        """Ao sair do campo: vazio limpa; nome fora da lista volta ao salvo."""
+        if not valor.strip():
+            if self._salvo(local, dia):
+                return self.definir(local, dia, "tecnico", "")
+            return
+        nome = self._tecnico_exato(valor)
+        if nome is None:
+            self.rev += 1   # muda a key: o campo volta a mostrar o valor salvo
+            return rx.toast.error("Técnico não encontrado. Escolha um nome da lista.")
+        if nome != self._salvo(local, dia):
+            return self.definir(local, dia, "tecnico", nome)
+        if nome != valor:
+            self.rev += 1   # só diferença de maiúsculas/espaços: mostra o nome certo
 
     @rx.event
     def abrir_matriculas(self, aberto: bool = True):
