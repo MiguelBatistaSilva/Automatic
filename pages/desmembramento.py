@@ -228,6 +228,170 @@ def _painel_itom() -> rx.Component:
     )
 
 
+# ---------------------------------------------------------------- Por ação
+# 16/12: um filho por AÇÃO do tipo escolhido (ex.: Baixa de Imagem), para
+# cada tombo. As ações ficam salvas (services/dados/desmembramento_acoes.py) e
+# aparecem só para leitura; "Editar" abre a edição (só onde há .git).
+
+def _acao_leitura(a: rx.Var) -> rx.Component:
+    return duas_colunas(
+        coluna(
+            rx.text(a.nome, weight="bold"),
+            rx.box(
+                rx.text(a.descricao, size="2", white_space="pre-wrap",
+                        font_family="monospace"),
+                width="100%", padding="0.5em 0.7em",
+                border=f"1px solid {rx.color('gray', 6)}", border_radius="6px",
+                background=rx.color("gray", 2),
+            ),
+        ),
+        coluna(
+            rx.text("Base", weight="bold"),
+            rx.box(
+                rx.text(a.base, size="2"),
+                width="100%", padding="0.5em 0.7em",
+                border=f"1px solid {rx.color('gray', 6)}", border_radius="6px",
+                background=rx.color("gray", 2),
+            ),
+        ),
+    )
+
+
+def _acao_edicao(a: rx.Var, i: rx.Var) -> rx.Component:
+    return rx.card(
+        rx.vstack(
+            rx.hstack(
+                rx.input(
+                    value=a.nome,
+                    placeholder="Nome da ação (ex.: Instalação do Java)",
+                    on_change=lambda v: DesmembramentoState.set_acao(i, "nome", v),
+                    width="100%",
+                ),
+                rx.icon_button(
+                    rx.icon("trash-2", size=16),
+                    on_click=DesmembramentoState.remover_acao(i),
+                    color_scheme="red", variant="soft",
+                    title="Remover esta ação",
+                ),
+                width="100%", align="center",
+            ),
+            duas_colunas(
+                coluna(
+                    rx.text("Descrição", weight="bold", size="2"),
+                    rx.text_area(
+                        value=a.descricao,
+                        on_change=lambda v: DesmembramentoState.set_acao(i, "descricao", v),
+                        placeholder="Solicito ... no equipamento de tombo {{Tombo}}.",
+                        height="110px", width="100%", font_family="monospace",
+                    ),
+                ),
+                coluna(
+                    rx.text("Base", weight="bold", size="2"),
+                    rx.select(
+                        DesmembramentoState.kbs,
+                        value=a.base,
+                        on_change=lambda v: DesmembramentoState.set_acao(i, "base", v),
+                        placeholder="Selecione a Base",
+                        width="100%",
+                    ),
+                ),
+            ),
+            spacing="2", width="100%",
+        ),
+        width="100%",
+    )
+
+
+def _acoes() -> rx.Component:
+    return rx.vstack(
+        rx.hstack(
+            rx.text("Ações", weight="bold", size="4"),
+            rx.spacer(),
+            rx.cond(
+                DesmembramentoState.editando_acoes,
+                rx.hstack(
+                    botao_secundario("Adicionar ação", on_click=DesmembramentoState.adicionar_acao),
+                    botao_secundario("Cancelar", on_click=DesmembramentoState.cancelar_acoes),
+                    botao_primario("Salvar", on_click=DesmembramentoState.salvar_acoes),
+                    spacing="2",
+                ),
+                rx.hstack(
+                    rx.cond(
+                        DesmembramentoState.acoes_editadas,
+                        rx.tooltip(
+                            botao_secundario(
+                                "Voltar ao padrão",
+                                on_click=DesmembramentoState.restaurar_acoes,
+                                disabled=DesmembramentoState.rodando,
+                            ),
+                            content="Descarta a edição desta máquina e volta às ações que vêm com o Jarvis.",
+                        ),
+                    ),
+                    botao_secundario(
+                        "Editar",
+                        on_click=DesmembramentoState.editar_acoes,
+                        disabled=DesmembramentoState.rodando,
+                    ),
+                    spacing="2",
+                ),
+            ),
+            width="100%", align="center",
+        ),
+        rx.cond(
+            DesmembramentoState.editando_acoes,
+            rx.vstack(
+                rx.foreach(DesmembramentoState.rascunho, _acao_edicao),
+                spacing="3", width="100%",
+            ),
+            rx.vstack(
+                rx.foreach(DesmembramentoState.acoes, _acao_leitura),
+                spacing="3", width="100%",
+            ),
+        ),
+        spacing="3", width="100%",
+    )
+
+
+def _painel_acoes() -> rx.Component:
+    return rx.vstack(
+        rx.text(
+            "Cada tombo dos Dados de Iteração ganha um chamado filho POR AÇÃO, com a "
+            "descrição e a Base daquela ação, e o Item B com o tombo. Os Dados de "
+            "Iteração precisam de uma coluna Tombo; {{Tombo}} (ou outra {{Coluna}}) "
+            "na descrição é trocado pelo valor da linha.",
+            color="#6B7280", size="2",
+        ),
+        duas_colunas(
+            coluna(
+                rx.text("Tipo", weight="bold"),
+                rx.select(
+                    DesmembramentoState.tipos_acoes,
+                    value=DesmembramentoState.tipo_acoes,
+                    on_change=DesmembramentoState.set_tipo_acoes,
+                    width="100%",
+                ),
+            ),
+            _campo_chamado(),
+        ),
+        duas_colunas(
+            coluna(
+                rx.text("Dados de Iteração (CSV)", weight="bold"),
+                rx.text_area(
+                    placeholder="Tombo\n212150\n198342",
+                    value=DesmembramentoState.csv_texto,
+                    on_change=DesmembramentoState.set_csv_texto,
+                    height=ALTURA_TEXTAREA,
+                    width="100%",
+                    font_family="monospace",
+                ),
+            ),
+            rx.box(flex="1"),
+        ),
+        _acoes(),
+        spacing="4", width="100%",
+    )
+
+
 def _painel_itemb() -> rx.Component:
     return rx.vstack(
         rx.text(
@@ -360,6 +524,7 @@ def desmembramento_page() -> rx.Component:
                     rx.segmented_control.item("Criar + Base", value="completo"),
                     rx.segmented_control.item("Só Criar", value="criar"),
                     rx.segmented_control.item("Só Base", value="bc"),
+                    rx.segmented_control.item("Por ação", value="acoes"),
                     rx.segmented_control.item("Adicionar Itom", value="itom"),
                     rx.segmented_control.item("Importar documento", value="doc"),
                     rx.segmented_control.item("Corrigir Item B", value="itemb"),
@@ -371,6 +536,7 @@ def desmembramento_page() -> rx.Component:
                     ("completo", _painel_completo()),
                     ("criar", _painel_criar()),
                     ("bc", _painel_bc()),
+                    ("acoes", _painel_acoes()),
                     ("itom", _painel_itom()),
                     ("doc", _painel_doc()),
                     ("itemb", _painel_itemb()),

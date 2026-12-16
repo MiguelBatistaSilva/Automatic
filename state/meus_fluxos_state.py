@@ -24,6 +24,7 @@ FLUXOS: dict[str, str] = {
     "desmembramento_completo": "Desmembramento · Criar + Base",
     "desmembramento_criar":    "Desmembramento · Só Criar",
     "desmembramento_bc":       "Desmembramento · Só Base",
+    "desmembramento_acoes":    "Desmembramento · Por ação",
     "desmembramento":          "Desmembramento",
     # Memória por lote (services/dados/memoria_lote.py), 16/11.
     "desmembramento_itom":     "Desmembramento · Adicionar Itom",

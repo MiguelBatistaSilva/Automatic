@@ -35,7 +35,8 @@ _ARQ_TIPOS = PASTA / "requisicao" / "tipos_solicitacao.md"
 # consultar_conhecimento (os modelos de despacho são ~3.000 tokens, que iriam
 # em todo pedido de chamados; a IA só precisa dos nomes — ver despachos()).
 _ARQ_DESPACHOS = PASTA / "chamados" / "despachos.md"
-_SO_CODIGO = {_ARQ_DESPACHOS}
+# 16/12: modelos do Desmembramento "Por ação" (services/dados/desmembramento_acoes.py).
+_SO_CODIGO = {_ARQ_DESPACHOS, PASTA / "chamados" / "desmembramento_por_acao.md"}
 # Pasta inteira só do código: as tabelas de técnicos, filas e edifícios
 # (services/dados/referencia.py; ~500 linhas — nunca em toda ida à IA).
 _PASTAS_SO_CODIGO = {"referencia"}

@@ -10,6 +10,10 @@ Modos (mesma semântica do antigo aba_execucao.py do Qt):
                tirou, 10/11): anexa de verdade.
   - doc      : Importar documento -> flow_anexo_itom_pw.anexar_documento (10/11):
                o PDF enviado pela tela é anexado a todos os chamados da lista.
+  - acoes    : Por ação -> flow_desmembramento_acoes_pw.FluxoPorAcaoPW (16/12):
+               cada tombo ganha um filho POR AÇÃO do modelo escolhido (ex.:
+               Baixa de Imagem), com a descrição e a base da ação, e o Item B
+               com o tombo. Modelos em services/dados/desmembramento_acoes.py.
   - itemb    : Corrigir Item B -> flow_corrigir_chamado_pw.corrigir_itens_b
                (12/11): 'Chamado,tombo'; o Item B vira o tombo. Tombo não
                achado mantém o item.
@@ -33,6 +37,7 @@ abre o TXT de filhos ao final (os.startfile, na máquina do operador).
 """
 
 import csv
+import dataclasses
 import io
 
 import reflex as rx
@@ -53,6 +58,7 @@ _CAMPOS_DO_MODO = {
     "bc":       ("filhos_texto", "kb"),
     "itom":     ("itom_texto",),
     "itemb":    ("itemb_texto",),
+    "acoes":    ("chamado_pai", "csv_texto", "tipo_acoes"),
     "doc":      ("doc_chamados", "doc_nome", "doc_caminho"),
 }
 # O que conta como feito (não refaz no Retomar). Erro fica pendente.
@@ -80,6 +86,18 @@ def _com_memoria(log, k, itens, refs, fluxo, matricula, do_zero, rodar, feito) -
             memoria_lote.marcar(k, faltam[j], situacao=situacao)
 
     rodar(faltam, ao_terminar)
+
+
+@dataclasses.dataclass
+class AcaoTela:
+    nome: str
+    base: str
+    descricao: str
+
+
+def _coluna_tombo(colunas: list[str]) -> str:
+    """Nome da coluna do tombo nos Dados de Iteração ("" = não tem)."""
+    return next((c for c in colunas if c.strip().lower() == "tombo"), "")
 
 
 def _parse_csv(texto: str):
@@ -110,6 +128,14 @@ class DesmembramentoState(FlowRunnerState, rx.State):  # mixin + rx.State: logs/
     doc_caminho: str = ""     # onde ele foi gravado
     itemb_texto: str = ""     # Corrigir Item B: 'Chamado,tombo' por linha
 
+    # Por ação (16/12): modelos de services/dados/desmembramento_acoes.py.
+    tipos_acoes: list[str] = []
+    tipo_acoes: str = ""
+    acoes: list[AcaoTela] = []        # as do tipo escolhido, como estão salvas
+    rascunho: list[AcaoTela] = []     # edição em andamento
+    editando_acoes: bool = False
+    acoes_editadas: bool = False      # esta máquina mudou o padrão do tipo
+
     # Diálogo de checkpoint
     cp_aberto: bool = False
     cp_modo: str = ""      # "pendente" | "concluido"
@@ -121,6 +147,84 @@ class DesmembramentoState(FlowRunnerState, rx.State):  # mixin + rx.State: logs/
         from services.dados import kb_store
         entries = kb_store.carregar()
         self.kbs = [e["nome_artigo"] for e in entries]
+        self._carregar_acoes()
+
+    # ------------------------------------------------------------- por ação
+    def _carregar_acoes(self):
+        from services.dados import desmembramento_acoes as da
+        tipos = da.ler()
+        self.tipos_acoes = list(tipos)
+        if self.tipo_acoes not in tipos:
+            self.tipo_acoes = self.tipos_acoes[0] if self.tipos_acoes else ""
+        self.acoes = [AcaoTela(a.nome, a.base, a.descricao)
+                      for a in tipos.get(self.tipo_acoes, [])]
+        self.acoes_editadas = da.editado(self.tipo_acoes)
+
+    @rx.event
+    def set_tipo_acoes(self, v: str):
+        if self.editando_acoes:
+            return rx.toast.error("Salve ou cancele a edição antes de trocar o tipo.")
+        self.tipo_acoes = v
+        self._carregar_acoes()
+
+    @rx.event
+    def editar_acoes(self):
+        self.rascunho = [AcaoTela(a.nome, a.base, a.descricao) for a in self.acoes]
+        self.editando_acoes = True
+
+    @rx.event
+    def cancelar_acoes(self):
+        self.editando_acoes = False
+        self.rascunho = []
+
+    @rx.event
+    def set_acao(self, i: int, campo: str, valor: str):
+        r = list(self.rascunho)
+        if 0 <= i < len(r) and campo in ("nome", "base", "descricao"):
+            r[i] = dataclasses.replace(r[i], **{campo: valor})
+            self.rascunho = r
+
+    @rx.event
+    def adicionar_acao(self):
+        self.rascunho = self.rascunho + [AcaoTela("", "", "")]
+
+    @rx.event
+    def remover_acao(self, i: int):
+        self.rascunho = [a for j, a in enumerate(self.rascunho) if j != i]
+
+    @rx.event
+    def restaurar_acoes(self):
+        from services.dados import desmembramento_acoes as da
+        da.restaurar(self.tipo_acoes)
+        self.editando_acoes = False
+        self.rascunho = []
+        self._carregar_acoes()
+        return rx.toast.success("Ações de volta ao padrão.")
+
+    @rx.event
+    def salvar_acoes(self):
+        from services.dados import desmembramento_acoes as da
+        erros = []
+        for n, a in enumerate(self.rascunho, 1):
+            if not a.nome.strip():
+                erros.append(f"Ação {n}: falta o nome.")
+            if not a.base:
+                erros.append(f"Ação {n}: escolha a Base.")
+            if not a.descricao.strip():
+                erros.append(f"Ação {n}: falta a descrição.")
+        if not self.rascunho:
+            erros.append("Deixe ao menos uma ação.")
+        if erros:
+            return rx.toast.error(" ".join(erros))
+        try:
+            da.gravar(self.tipo_acoes, [da.Acao(a.nome.strip(), a.base, a.descricao.strip())
+                                        for a in self.rascunho])
+        except Exception as e:
+            return rx.toast.error(f"Não consegui salvar: {e}")
+        self.editando_acoes = False
+        self.rascunho = []
+        self._carregar_acoes()
+        return rx.toast.success("Ações salvas.")
 
     # setters
     @rx.event
@@ -187,6 +291,25 @@ class DesmembramentoState(FlowRunnerState, rx.State):  # mixin + rx.State: logs/
 
     def _validar(self) -> list[str]:
         erros = []
+        if self.modo == "acoes":
+            if not self.chamado_pai.strip():
+                erros.append("Preencha o número do chamado de Referência.")
+            colunas, linhas = _parse_csv(self.csv_texto)
+            if not linhas:
+                erros.append("Cole os Dados de Iteração (cabeçalho + ao menos uma linha).")
+            elif not _coluna_tombo(colunas):
+                erros.append("Os Dados de Iteração precisam de uma coluna 'Tombo' (vai para o Item B).")
+            else:
+                k = colunas.index(_coluna_tombo(colunas))
+                if any(len(l) <= k or not l[k].strip() for l in linhas):
+                    erros.append("Há linha sem tombo nos Dados de Iteração.")
+            if self.editando_acoes:
+                erros.append("Salve ou cancele a edição das ações antes de iniciar.")
+            if not self.acoes:
+                erros.append("O tipo escolhido não tem ações.")
+            for a in self.acoes:
+                if a.base not in self.kbs:
+                    erros.append(f"A Base de '{a.nome}' não está nas Bases de Conhecimento: {a.base}")
         if self.modo in ("completo", "criar"):
             if not self.chamado_pai.strip():
                 erros.append("Preencha o número do chamado de Referência.")
@@ -249,6 +372,10 @@ class DesmembramentoState(FlowRunnerState, rx.State):  # mixin + rx.State: logs/
         p = {"modo": self.modo}
         for campo in _CAMPOS_DO_MODO.get(self.modo, ()):
             p[campo] = self.kb_selecionado if campo == "kb" else getattr(self, campo)
+        if self.modo == "acoes":
+            # As ações DESTA rodada: o Retomar precisa da mesma lista (o
+            # checkpoint conta linha = tombo × ação), mesmo que editem depois.
+            p["acoes"] = [dataclasses.asdict(a) for a in self.acoes]
         return p
 
     @rx.event
@@ -268,6 +395,12 @@ class DesmembramentoState(FlowRunnerState, rx.State):  # mixin + rx.State: logs/
         for campo in _CAMPOS_DO_MODO[modo]:
             if campo == "kb":
                 self.kb_selecionado = p.get("kb", "")
+            elif campo == "tipo_acoes":
+                self.tipo_acoes = p.get("tipo_acoes", "")
+                self._carregar_acoes()
+                if p.get("acoes"):
+                    self.acoes = [AcaoTela(**a) for a in p["acoes"]]
+                    self.editando_acoes = False
             else:
                 setattr(self, campo, p.get(campo, ""))
         self.logs = [self._linha("Lote carregado do \"Meus fluxos\".", "info")]
@@ -331,6 +464,7 @@ class DesmembramentoState(FlowRunnerState, rx.State):  # mixin + rx.State: logs/
             doc_chamados = self.doc_chamados
             doc_caminho = self.doc_caminho
             itemb_texto = self.itemb_texto
+            acoes = [(a.nome, a.base, a.descricao) for a in self.acoes]
             lote = self._lote() if modo in _MODOS_LOTE else None
             chave_lote, parametros_lote = self._chave(), self._parametros()
             self.logs = []
@@ -402,6 +536,38 @@ class DesmembramentoState(FlowRunnerState, rx.State):  # mixin + rx.State: logs/
                              iniciar_do_zero, rodar, _FEITO_ANEXO)
 
             async for _ in self._rodar_sync(worker_doc):
+                yield
+            async with self:
+                self.rodando = False
+            yield
+            return
+
+        if modo == "acoes":
+            import pandas as pd
+            from services.dados import kb_store
+            bases = {e["nome_artigo"]: e for e in kb_store.carregar()}
+            colunas, linhas = _parse_csv(csv_texto)
+            df = pd.DataFrame(linhas, columns=colunas)
+            col_tombo = _coluna_tombo(colunas)
+
+            def worker_acoes(log, emit):
+                from services.assyst.browser_pw import NavegadorPW
+                from services.fluxos.kb_manager_pw import executar_kb_unica_pw
+                from services.fluxos.flow_desmembramento_acoes_pw import FluxoPorAcaoPW
+
+                def kb_da(nome_base):
+                    e = bases[nome_base]
+                    cfg = {"keyword": e["keyword"], "nome_artigo": e["nome_artigo"]}
+                    return lambda p, l: executar_kb_unica_pw(p, l, cfg, voltar_ao_evento=True)
+
+                lista = [(nome, descricao, kb_da(base)) for nome, base, descricao in acoes]
+                with NavegadorPW(log) as page:
+                    FluxoPorAcaoPW(page, matricula, senha, log).executar(
+                        df=df, coluna_tombo=col_tombo, acoes=lista,
+                        numero_chamado=chamado, iniciar_do_zero=iniciar_do_zero,
+                    )
+
+            async for _ in self._rodar_sync(worker_acoes):
                 yield
             async with self:
                 self.rodando = False
