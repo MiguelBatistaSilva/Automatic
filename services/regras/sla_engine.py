@@ -50,6 +50,11 @@ FILAS = {
 FILA_PADRAO = "2N CATI FCB"
 
 
+def _mesma_fila(a: str, b: str) -> bool:
+    """Nome de fila sem diferenca de maiusculas/espacos ("JUIZADO DA MULHER")."""
+    return " ".join(a.split()).casefold() == " ".join(b.split()).casefold()
+
+
 def _parse_data(data_str: str):
     data_str = data_str.replace('\xa0', ' ').strip()
     for fmt in ("%d/%m/%Y %H:%M", "%d/%m/%y %H:%M", "%Y-%m-%d %H:%M:%S", "%m/%d/%y %I:%M %p"):
@@ -97,7 +102,11 @@ def calcular_sla(historico: list, fila: str = None) -> dict:
       - so corre dentro do expediente (08:00-21:00);
       - e pausado nos tipos de espera e retomado nos tipos de retomada;
       - para de vez nos tipos de fim (Resolvido/Fechamento);
-      - congela aos fins de semana dependendo da fila.
+      - congela aos fins de semana dependendo da fila;
+      - so conta enquanto o chamado esta NA FILA analisada (17/12): o tempo em
+        outras filas (1N, 3N, outra 2N) nao conta, e as passagens pela fila se
+        SOMAM (sai e volta = continua de onde parou). Historico sem nenhuma
+        fila identificada: conta tudo, como antes, para nao dar falso "no prazo".
     Retorna um dict com: inicio, tempo_gasto_str, tempo_restante_str,
     estourado, mensagem, fila, violado_em (a fila em que o chamado estava quando
     o tempo passou do limite; vazio se nao estourou).
@@ -105,11 +114,13 @@ def calcular_sla(historico: list, fila: str = None) -> dict:
     if not historico:
         return {"estourado": False, "mensagem": "Sem historico para calcular."}
 
-    cfg = FILAS.get(fila, FILAS[FILA_PADRAO])
+    alvo = fila or FILA_PADRAO
+    cfg = FILAS.get(alvo, FILAS[FILA_PADRAO])
     limite_segundos = cfg["limite_horas"] * 3600
     conta_fds = cfg["conta_fim_de_semana"]
 
     acoes = list(reversed(historico))
+    sem_fila = not any(a.get('depto_atribuido', '').strip() for a in acoes)
     tempo_total = 0.0
     relogio_correndo = True
     ultimo_marcador = None
@@ -119,6 +130,8 @@ def calcular_sla(historico: list, fila: str = None) -> dict:
 
     def correr_ate(fim: datetime) -> None:
         nonlocal tempo_total, violado_em
+        if not sem_fila and not _mesma_fila(fila_atual, alvo):
+            return
         tempo_total += _segundos_uteis(ultimo_marcador, fim, conta_fds)
         if not violado_em and tempo_total > limite_segundos:
             violado_em = fila_atual or "Não identificada"
@@ -165,7 +178,7 @@ def calcular_sla(historico: list, fila: str = None) -> dict:
         "tempo_gasto_str": _formatar_segundos(tempo_total),
         "tempo_restante_str": _formatar_segundos(restante),
         "estourado": estourado,
-        "fila": fila or FILA_PADRAO,
+        "fila": alvo,
         "violado_em": violado_em,
         "mensagem": (
             f"ESTOURADO há {_formatar_segundos(tempo_total - limite_segundos)}"
