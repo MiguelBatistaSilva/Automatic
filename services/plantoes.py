@@ -725,6 +725,43 @@ def _criar(e: dict, grupo: str) -> None:
     _concluir(grupo, fase, texto)
     dias = ", ".join(rotulo_dia(d) for d in datas(e))
     _telegram(dono, f"🛡️ Plantões Judiciários · {NOME_GRUPO[grupo]} ({dias})\n\n{texto}")
+    _abrir_txt_whatsapp(grupo)
+
+
+def texto_whatsapp(e: dict, grupo: str) -> str:
+    """Os chamados do bloco prontos para colar no WhatsApp (17/12): um bloco
+    por dia, um local por linha, com técnico e número. *negrito* do WhatsApp."""
+    feitas = _criadas(e, grupo)
+    programados = e["blocos"][grupo].get("programados") or {}
+    linhas = [f"🛡️ *Plantão Judiciário – {NOME_GRUPO[grupo]}*"]
+    locais, ds = _locais_da(e, grupo), datas(e)
+    for j, d in enumerate(ds):
+        linhas += ["", f"📅 *{SEMANA_LONGA[d.weekday()].capitalize()}, {d:%d/%m}*"]
+        for k, (chave, nome, _, _, horario, _) in enumerate(locais):
+            i = k * len(ds) + j          # mesma ordem do montar
+            tecnico = e["escala"][chave].get(d.isoformat(), {}).get("tecnico") or "--"
+            numero = feitas.get(i) or programados.get(str(i)) or "não criado"
+            linhas.append(f"• *{nome}* ({horario.replace(' as ', ' às ')}): "
+                          f"{tecnico} – {numero}")
+    return "\n".join(linhas) + "\n"
+
+
+def _abrir_txt_whatsapp(grupo: str) -> None:
+    """Grava o texto do WhatsApp em data/plantoes/ e abre no Bloco de Notas
+    (como o txt de filhos do Desmembramento). Falha aqui não muda o resultado."""
+    import os
+    from services.paths import DATA_DIR
+    try:
+        e = estado()
+        if not any(_criadas(e, grupo).values()):
+            return
+        pasta = DATA_DIR / "plantoes"
+        pasta.mkdir(parents=True, exist_ok=True)
+        p = pasta / f"plantoes_{grupo}_{datas(e)[0]:%Y-%m-%d}.txt"
+        p.write_text(texto_whatsapp(e, grupo), encoding="utf-8")
+        os.startfile(str(p))
+    except Exception:
+        log.exception("Plantões: falha ao abrir o txt do WhatsApp")
 
 
 def _programados(grupo: str) -> dict:

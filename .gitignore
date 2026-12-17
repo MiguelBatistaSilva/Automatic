@@ -211,6 +211,7 @@ data/credenciais.json
 data/credencial_bot.json
 data/usuarios_bot.json
 data/checkpoints/
+data/plantoes/
 data/filhos_*.txt
 # Backups dos JSONs importados para o SQLite (services/dados/db.py).
 data/*.migrado

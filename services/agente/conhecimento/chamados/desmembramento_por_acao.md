@@ -26,14 +26,14 @@ trocado pelo valor da linha.
 ### Instalação PJeOffice
 - base: BC - Atualização do PJe
 - descrição:
-  Solicito a instalação do PJeOffice no equipamento de tombo {{Tombo}}, após a baixa de imagem.
+  Solicito a instalação do PJeOffice no equipamento de tombo {{Tombo}}.
 
 ### Instalação do Agente Itom
 - base: BC - Procedimento para desinstalar e instalar o agente itom
 - descrição:
-  Solicito a instalação do agente Itom no equipamento de tombo {{Tombo}}, após a baixa de imagem.
+  Solicito a instalação do agente Itom no equipamento de tombo {{Tombo}}.
 
 ### Instalação do Kaspersky
 - base: BC - Instalação e Atualização do Kaspersky
 - descrição:
-  Solicito a instalação do Kaspersky no equipamento de tombo {{Tombo}}, após a baixa de imagem.
+  Solicito a instalação do Kaspersky no equipamento de tombo {{Tombo}}.
