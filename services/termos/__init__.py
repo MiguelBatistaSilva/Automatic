@@ -1,5 +1,6 @@
 """Termos gerados pelo Assistente (10/10):
   - Termo de Responsabilidade de Instalação (troca de máquina) — odt.py;
+  - Termo de Responsabilidade de Formatação (mesmo micro, 18/12) — odt.py;
   - Termo de Tarefa de Demanda (eventos) — demanda.py.
 """
 
@@ -40,6 +41,8 @@ def gerar(termo: Termo):
     """Termo de Responsabilidade de Instalação (troca de máquina)."""
     chamado = re.sub(r"[^\w-]", "", termo.chamado or "") or "sem_chamado"
     tipo = "com backup" if termo.backup else "sem backup"
+    if termo.formatacao:
+        tipo = f"formatacao {tipo}"
     return _salvar(gerar_odt, termo, termo.chamado, f"Termo {chamado} {tipo}")
 
 

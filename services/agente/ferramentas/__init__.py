@@ -97,6 +97,7 @@ _ORDEM = (
     "info_recebida_fornecedor",
     "configurar_filas",
     "gerar_termo",
+    "gerar_termo_formatacao",
     "gerar_termo_demanda",
     "consultar_ad",
     "mover_maquina_ad",
@@ -221,6 +222,9 @@ def frase_do_plano(acoes: list[Acao]) -> str:
         elif f == "gerar_termo":
             ref = f" do {a.args['chamado']}" if a.args.get("chamado") else ""
             partes.append(f"gerar o termo de responsabilidade{ref}")
+        elif f == "gerar_termo_formatacao":
+            ref = f" do {a.args['chamado']}" if a.args.get("chamado") else ""
+            partes.append(f"gerar o termo de formatação{ref}")
         elif f == "mover_maquina_ad":
             partes.append(f"mover {_qtd_maquinas(a)} para {a.titulo.split(' para ', 1)[1]} no AD")
         elif f == "excluir_maquina_ad":

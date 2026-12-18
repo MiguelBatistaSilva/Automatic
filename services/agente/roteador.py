@@ -56,7 +56,8 @@ DOMINIOS: dict[str, re.Pattern] = {
     # Termo de Responsabilidade de Instalação e Termo de Tarefa de Demanda (10/10).
     "termos": re.compile(
         r"\btermos?\b|\bbackup\b|troca de (maquina|micro|computador|equipamento|pc)"
-        r"|\bdemanda\b|\bevento\b|validador|comprovacao de prestacao"),
+        r"|\bdemanda\b|\bevento\b|validador|comprovacao de prestacao"
+        r"|formata"),
 }
 
 

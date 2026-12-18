@@ -178,7 +178,11 @@ def _antes_termo(args: dict, s: Sessao) -> dict:
 
 
 def _completar(args: dict, lido: dict) -> dict:
-    """O lido do chamado preenche só o que o técnico NÃO disse na conversa."""
+    """O lido do chamado preenche só o que o técnico NÃO disse na conversa.
+    `validador_a_mao` (18/12): quem assina fica em branco, nome e matrícula
+    do chamado não entram."""
+    if args.get("validador_a_mao") is True:
+        lido = {k: v for k, v in lido.items() if k not in ("nome", "matricula")}
     return {**args, **{k: v for k, v in lido.items()
                        if v and not str(args.get(k) or "").strip()},
             "_lido_do_chamado": True}
@@ -231,7 +235,8 @@ def _prep_termo(args: dict) -> "Acao | str":
         f"**Chamado:** {ou_branco(a['chamado'])} · **Data:** "
         f"{datetime.date.today():%d/%m/%Y}",
         f"**Tipo:** {'Com' if a['backup'] else 'Sem'} backup e restore",
-        f"**Usuário:** {ou_branco(a['nome'])} · **Matrícula:** {ou_branco(a['matricula'])}",
+        f"**Recebedor / validador (assina):** {ou_branco(a['nome'])} · "
+        f"**Matrícula:** {ou_branco(a['matricula'])}",
         f"**Unidade:** {ou_branco(a['unidade'])}",
     ]
     if a["backup"]:
@@ -281,6 +286,173 @@ def _exec_termo(a: dict, s: Sessao) -> Resultado:
         return Resultado(f"⚠️ **Termo{ref} gerado só em ODT** — o PDF falhou ({erro_pdf}).",
                          arquivos=[str(odt)])
     return Resultado(f"✅ **Termo{ref} gerado.**", arquivos=[str(pdf), str(odt)])
+
+
+# --------------------------------------------------------------------------- #
+# Termo de Responsabilidade de Formatação — 18/12
+# --------------------------------------------------------------------------- #
+#
+# Mesmo micro (sem desinstalada/instalada): uma linha por máquina. Do técnico
+# basta o tombo; marca/modelo, série e hostname vêm do Itom. Máquina com dois
+# tombos (antigo e novo) vai junta: "316963 / 332631" — o Itom tenta os dois.
+# Técnico executante = quem está logado (nome do Assyst, matrícula da sessão).
+
+_RE_TOMBOS = re.compile(r"\d{5,7}")
+
+
+def _maquina_formatacao(v) -> dict:
+    e = _equip(v)
+    numeros = list(dict.fromkeys(_RE_TOMBOS.findall(e["tombo"])))
+    if numeros:
+        e["tombo"] = " / ".join(numeros)
+    return e
+
+
+def _formatacao_do_itom(maquinas: list[dict], s: Sessao) -> tuple[list[dict], list[str], bool]:
+    """Completa pelo Itom o que o técnico não disse. Devolve (máquinas, notas,
+    itom_fora)."""
+    faltando = [m for m in maquinas if m["tombo"]
+                and not (m["serie"] and m["marca_modelo"] and m["hostname"])]
+    pedir = list(dict.fromkeys(n for m in faltando for n in _RE_TOMBOS.findall(m["tombo"])))
+    if not pedir:
+        return maquinas, [], False
+    achados = base._itom(pedir, s)
+    if not achados:
+        return maquinas, [], True
+    antes, notas = copy.deepcopy(maquinas), []
+    for m in faltando:
+        numeros = _RE_TOMBOS.findall(m["tombo"])
+        itom = next((achados[n] for n in numeros if achados.get(n)), None)
+        if itom is None:
+            if all(n in achados for n in numeros):
+                notas.append(f"tombo {m['tombo']} não está no Itom")
+            continue
+        m["serie"] = m["serie"] or itom.serial or ""
+        m["marca_modelo"] = m["marca_modelo"] or itom.marca_modelo or ""
+        m["hostname"] = m["hostname"] or (itom.hostname or "").upper()
+    if maquinas != antes:
+        notas.append("dados preenchidos, confira no cartão")
+    return maquinas, notas, False
+
+
+def _antes_formatacao(args: dict, s: Sessao) -> dict:
+    """Usuário e unidade do chamado; técnico = quem está logado; sem máquinas
+    ditas, o tombo do chamado (Item B ou descrição); o resto do Itom."""
+    from services.assyst.assyst_common import _so_o_nome
+    from services.agente.ficha import ler_ficha
+    from services.agente.triagem import tombo_do_item_b
+
+    args = _hostname_fora_do_nome(args)
+    chamado = str(args.get("chamado") or "").strip()
+    f = s.ler(lambda: ler_ficha(s.pagina, chamado, s.log)) if chamado else None
+    maquinas = [_maquina_formatacao(m) for m in (args.get("maquinas") or [])
+                if isinstance(m, dict)]
+    maquinas = [m for m in maquinas if any(m.values())]
+    out = dict(args)
+    if not maquinas and f is not None:
+        do_chamado = list(dict.fromkeys(
+            [t for t in [tombo_do_item_b(f.item_b)] if t] + list(f.tombos)))
+        if len(do_chamado) == 1:
+            maquinas = [_maquina_formatacao({"tombo": do_chamado[0]})]
+            out["_tombo_do_chamado"] = do_chamado[0]
+        elif do_chamado:
+            out["_tombos_chamado"] = do_chamado
+    if len(maquinas) == 1 and args.get("_hostname") and not maquinas[0]["hostname"]:
+        maquinas[0]["hostname"] = args["_hostname"]
+    maquinas, notas, fora = _formatacao_do_itom(maquinas, s)
+    out.update({"maquinas": maquinas, "_do_itom": notas, "_itom_fora": fora,
+                "tecnico_matricula": s.matricula})
+    if f is None:
+        return out
+    return _completar(out, {"matricula": f.afetado_matricula, "nome": f.afetado_nome,
+                            "unidade": _so_o_nome(f.secao) if f.secao else "",
+                            "tecnico_nome": f.tecnico_logado})
+
+
+def _prep_formatacao(args: dict) -> "Acao | str":
+    if not isinstance(args.get("backup"), bool):
+        return "Falta saber se foi COM ou SEM backup. Pergunte."
+    maquinas = [_maquina_formatacao(m) for m in (args.get("maquinas") or [])
+                if isinstance(m, dict)]
+    maquinas = [m for m in maquinas if any(m.values())]
+    if not maquinas and args.get("_tombos_chamado"):
+        return (f"O chamado cita os tombos {', '.join(args['_tombos_chamado'])}. Pergunte "
+                "quais micros foram formatados (um tombo por micro; micro com tombo antigo "
+                "e novo vai junto, ex.: '316963 / 332631'). O resto o sistema busca no Itom.")
+    if not maquinas:
+        return ("Faltam os micros formatados. Pergunte o TOMBO de cada um, de uma vez. "
+                "O resto o sistema busca no Itom.")
+    a = {
+        "chamado": str(args.get("chamado") or "").strip().upper(),
+        "backup": args["backup"],
+        "maquinas": maquinas,
+        **{k: str(args.get(k) or "").strip() for k in (
+            "nome", "matricula", "unidade", "observacoes", "tecnico_nome", "tecnico_matricula")},
+        "onedrive": args.get("onedrive") if isinstance(args.get("onedrive"), bool) else None,
+    }
+
+    def ou_branco(v: str) -> str:
+        return v or "*(em branco)*"
+
+    def maquina(e: dict) -> str:
+        dados = ", ".join(f"{r} {e[k]}" for k, r in (("tombo", "tombo"), ("serie", "série"),
+                                                     ("hostname", "hostname")) if e[k])
+        if not e["marca_modelo"]:
+            return dados or "?"
+        return f"{e['marca_modelo']} ({dados})" if dados else e["marca_modelo"]
+
+    tecnico = a["tecnico_nome"] + (f" — mat. {a['tecnico_matricula']}"
+                                   if a["tecnico_matricula"] else "")
+    linhas = [
+        f"**Chamado:** {ou_branco(a['chamado'])} · **Data:** {datetime.date.today():%d/%m/%Y}",
+        f"**Tipo:** Formatação {'com' if a['backup'] else 'sem'} backup e restore",
+        f"**Recebedor / validador (assina):** {ou_branco(a['nome'])} · "
+        f"**Matrícula:** {ou_branco(a['matricula'])}",
+        f"**Unidade:** {ou_branco(a['unidade'])}",
+        f"**Técnico executante:** {ou_branco(tecnico)}",
+    ]
+    if a["backup"]:
+        linhas.append("**Backup pelo OneDrive oferecido?** " + (
+            "não marcado" if a["onedrive"] is None else ("Sim" if a["onedrive"] else "Não")))
+    for n, m in enumerate(maquinas, 1):
+        rotulo = f"Micro {n}" if len(maquinas) > 1 else "Micro"
+        linhas.append(f"**{rotulo}:** {maquina(m)}")
+    if a["observacoes"]:
+        linhas.append(f"**Observações:** {a['observacoes']}")
+    avisos = []
+    if a["chamado"] and not args.get("_lido_do_chamado"):
+        avisos.append("Não consegui ler o usuário afetado do chamado: confira nome, "
+                      "matrícula e unidade.")
+    if args.get("_tombo_do_chamado"):
+        avisos.append(f"Tombo {args['_tombo_do_chamado']} tirado do chamado: confira.")
+    if args.get("_do_itom"):
+        avisos.append("Do Itom: " + "; ".join(args["_do_itom"]) + ".")
+    if args.get("_itom_fora"):
+        avisos.append("Não consegui consultar o Itom: o que o técnico não disse ficou em branco.")
+    return Acao(ferramenta="gerar_termo_formatacao", args=a,
+                titulo="Termo de Responsabilidade de Formatação", linhas=linhas,
+                escreve=True, pode_simular=True, assyst=False, aviso=" ".join(avisos))
+
+
+def _exec_formatacao(a: dict, s: Sessao) -> Resultado:
+    from services import termos
+    s.log("Gerando o termo de formatação...", "status")
+    try:
+        t = termos.Termo(
+            backup=a["backup"], formatacao=True, unidade=a["unidade"], chamado=a["chamado"],
+            data=datetime.date.today(),
+            maquinas=[termos.Equipamento(**m) for m in a["maquinas"]],
+            recebedor=termos.Pessoa(a["nome"], a["matricula"]),
+            tecnico=termos.Pessoa(a["tecnico_nome"], a["tecnico_matricula"]),
+            onedrive=a["onedrive"], observacoes=a["observacoes"])
+        odt, pdf, erro_pdf = termos.gerar(t)
+    except Exception as e:
+        return Resultado(f"❌ Não consegui gerar o termo de formatação: {e}", ok=False)
+    ref = f" do {a['chamado']}" if a["chamado"] else ""
+    if pdf is None:
+        return Resultado(f"⚠️ **Termo de formatação{ref} gerado só em ODT** — o PDF "
+                         f"falhou ({erro_pdf}).", arquivos=[str(odt)])
+    return Resultado(f"✅ **Termo de formatação{ref} gerado.**", arquivos=[str(pdf), str(odt)])
 
 
 # --------------------------------------------------------------------------- #
@@ -422,7 +594,8 @@ FERRAMENTAS: list[Ferramenta] = [
     Ferramenta(
         "gerar_termo",
         "TROCA DE MÁQUINA: gera o Termo de Responsabilidade de Instalação "
-        "(com/sem backup) em PDF. Não é o termo de evento (gerar_termo_demanda). "
+        "(com/sem backup) em PDF. Não é o termo de evento (gerar_termo_demanda) nem "
+        "o de formatação do mesmo micro (gerar_termo_formatacao). "
         "Nome, matrícula e unidade o sistema lê do chamado; dos equipamentos basta "
         "o tombo, o resto ele busca no Itom.",
         {"type": "object", "properties": {
@@ -434,9 +607,12 @@ FERRAMENTAS: list[Ferramenta] = [
                 "entrou": _EQUIP_ESQUEMA,
             }}},
             "nome": {"type": "string", "description":
-                     "Nome do USUÁRIO (pessoa), só se o técnico disser. "
+                     "Quem ASSINA o termo (usuário recebedor/validador), só se o técnico "
+                     "disser outra pessoa; sem isso vai o usuário afetado do chamado. "
                      "Nome da máquina vai em maquinas[].hostname."},
-            "matricula": {"type": "string", "description": "Só se o técnico disser."},
+            "matricula": {"type": "string", "description": "De quem assina; só se o técnico disser."},
+            "validador_a_mao": {"type": "boolean", "description":
+                                "true se o técnico pedir quem assina EM BRANCO (preenche à mão)."},
             "unidade": {"type": "string", "description": "Só se o técnico disser."},
             "onedrive": {"type": "boolean", "description": "Com backup: oferecido pelo OneDrive?"},
             "observacoes": {"type": "string"},
@@ -444,6 +620,37 @@ FERRAMENTAS: list[Ferramenta] = [
         preparar=_prep_termo, executar=_exec_termo, antes=_antes_termo,
         # Com o chamado, lê mesmo sem as máquinas: a que saiu vem dele (30/10).
         # Sem chamado, lê só o Itom (máquinas ditas).
+        precisa_ler=lambda a: isinstance(a.get("backup"), bool)
+        and bool(str(a.get("chamado") or "").strip() or a.get("maquinas")),
+        dominio="termos",
+    ),
+    Ferramenta(
+        "gerar_termo_formatacao",
+        "FORMATAÇÃO do MESMO micro (sem troca de máquina): gera o Termo de "
+        "Responsabilidade de Formatação (com/sem backup) em PDF, um ou vários micros. "
+        "Troca de máquina é gerar_termo. Nome, matrícula, unidade e técnico o sistema "
+        "lê do chamado; dos micros basta o tombo, o resto ele busca no Itom.",
+        {"type": "object", "properties": {
+            "chamado": {"type": "string"},
+            "backup": {"type": "boolean", "description":
+                       "true = COM backup e restore. Só se o técnico disser: nunca deduza."},
+            "maquinas": {"type": "array", "description":
+                         "Um item por micro formatado. Micro com tombo antigo e novo: os "
+                         "dois no mesmo tombo, ex.: '316963 / 332631'.",
+                         "items": _EQUIP_ESQUEMA},
+            "nome": {"type": "string", "description":
+                     "Quem ASSINA o termo (usuário recebedor/validador), só se o técnico "
+                     "disser outra pessoa; sem isso vai o usuário afetado do chamado. "
+                     "Nome da máquina vai em maquinas[].hostname."},
+            "matricula": {"type": "string", "description": "De quem assina; só se o técnico disser."},
+            "validador_a_mao": {"type": "boolean", "description":
+                                "true se o técnico pedir quem assina EM BRANCO (preenche à mão)."},
+            "unidade": {"type": "string", "description": "Só se o técnico disser."},
+            "onedrive": {"type": "boolean", "description": "Com backup: oferecido pelo OneDrive?"},
+            "observacoes": {"type": "string"},
+        }},
+        preparar=_prep_formatacao, executar=_exec_formatacao, antes=_antes_formatacao,
+        # Com o chamado, lê mesmo sem os micros: o tombo pode vir dele.
         precisa_ler=lambda a: isinstance(a.get("backup"), bool)
         and bool(str(a.get("chamado") or "").strip() or a.get("maquinas")),
         dominio="termos",

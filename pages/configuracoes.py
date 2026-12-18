@@ -39,6 +39,7 @@ import reflex as rx
 from state.referencia_state import ReferenciaState, TABELAS
 from state.kb_state import KBState
 from state.despachos_state import DespachosState
+from services.assyst.ckeditor_pw import AZUL_MARINHO, VERMELHO
 from bot.state import TelegramState
 from components.layout import page_layout
 from components.botoes import (botao_perigo, botao_primario, botao_secundario,
@@ -163,8 +164,9 @@ def _dica(texto: str) -> rx.Component:
 
 
 def _previa_despacho() -> rx.Component:
-    # Mesmas cores do Assyst: rótulo azul-marinho em negrito, resposta vermelha.
-    azul, vermelho = "#1E3A8A", "#DC2626"
+    # As MESMAS cores que o script põe no Assyst (17/12): rótulo azul-marinho
+    # em negrito, resposta vermelha — lidas de ckeditor_pw, não copiadas.
+    azul, vermelho = AZUL_MARINHO, VERMELHO
     return rx.box(
         rx.text("Testes realizado:", weight="bold", color=azul, size="2"),
         rx.foreach(DespachosState.prev_testes,

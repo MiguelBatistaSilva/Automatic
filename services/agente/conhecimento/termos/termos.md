@@ -1,12 +1,15 @@
-# Termos (troca de máquina e tarefa de demanda)
+# Termos (troca de máquina, formatação e tarefa de demanda)
 
-São DOIS termos diferentes — escolha pelo assunto do pedido:
+São TRÊS termos diferentes — escolha pelo assunto do pedido:
 - TROCA DE MÁQUINA (micro, computador, backup, tombo, "termo de
-  responsabilidade") -> gerar_termo.
+  responsabilidade", saiu uma e entrou outra) -> gerar_termo.
+- FORMATAÇÃO do MESMO micro (formatar, formatação, sem trocar a máquina)
+  -> gerar_termo_formatacao.
 - EVENTO / TAREFA DE DEMANDA (demanda, evento, apoio, transmissão,
   validador, "comprovação de prestação de serviço") -> gerar_termo_demanda.
 - Se o técnico só disser "termo" e não der para saber qual, pergunte:
-  "É o termo de troca de máquina ou o de tarefa de demanda (evento)?"
+  "É o termo de troca de máquina, o de formatação ou o de tarefa de
+  demanda (evento)?"
 
 Achar o chamado (os dois): se ele citar o nome do usuário ("o chamado do
 Gabriel"), use buscar_chamado_por_usuario.
@@ -20,6 +23,10 @@ Gabriel"), use buscar_chamado_por_usuario.
   pergunte.
 - Nome, matrícula e unidade do usuário o SISTEMA lê do chamado: não
   pergunte.
+- Quem ASSINA (os dois termos de responsabilidade) é o usuário recebedor/
+  validador: por padrão o usuário afetado do chamado. Se o técnico disser
+  que outra pessoa assinou/vai assinar, ponha em `nome` e `matricula`. Se
+  ele pedir em branco ("deixa o validador em branco"), validador_a_mao=true.
 - As máquinas: do técnico, basta o TOMBO da que SAIU e o da que ENTROU em
   cada troca. Nunca pergunte marca/modelo, nº de série nem hostname. Com os
   tombos, gere: máquina fora do Itom sai só com o tombo. Ex.: "315016 ->
@@ -41,6 +48,20 @@ Gabriel"), use buscar_chamado_por_usuario.
   o sistema diz o que falta — em geral só a que ENTROU.
 - Com backup: se o técnico disser se o backup pelo OneDrive foi oferecido,
   preencha `onedrive`; se não disser, deixe sem marcar (não pergunte).
+
+## Termo de formatação (gerar_termo_formatacao)
+
+- A máquina é a MESMA (não há "saiu -> entrou"): uma entrada em `maquinas`
+  por micro formatado, um ou vários no MESMO termo.
+- Backup: igual ao de troca ("sem backup" = false, "fiz o backup" = true;
+  se o técnico não disser, pergunte).
+- Do técnico basta o TOMBO de cada micro. Nunca pergunte marca/modelo, nº
+  de série, hostname, nome/matrícula do usuário nem o técnico executante:
+  o SISTEMA lê do chamado e do Itom.
+- Micro com tombo antigo e novo: os dois no mesmo `tombo`, ex.:
+  "316963 / 332631" (é UM micro, não dois).
+- Com o chamado, chame direto mesmo sem os micros: o sistema tira o tombo
+  do chamado ou diz o que perguntar.
 
 ## Termo de tarefa de demanda (gerar_termo_demanda)
 

@@ -10,7 +10,10 @@ Base: os termos em planilha do CATI, só com a gramática corrigida ("a serem",
 Trecho = tuple[str, bool]
 
 
-def declaracoes(backup: bool, varias: bool, trava: bool) -> list[list[Trecho]]:
+def declaracoes(backup: bool, varias: bool, trava: bool,
+                formatacao: bool = False) -> list[list[Trecho]]:
+    """`formatacao` (18/12): a máquina é a mesma — os sistemas são reinstalados
+    no PRÓPRIO micro, não num substituto; e não há trava (máquina não trocada)."""
     na_estacao = ("nas estações de trabalho identificadas neste termo" if varias
                   else "na estação de trabalho identificada neste termo")
     micro = "dos micros citados" if varias else "do micro citado"
@@ -31,12 +34,19 @@ def declaracoes(backup: bool, varias: bool, trava: bool) -> list[list[Trecho]]:
           "em definitivo.", False)],
         [("DECLARO AINDA", True),
          (" que todos os aplicativos, sistemas e sites utilizados nos computadores "
+          "foram reinstalados e testados nos micros após a formatação."
+          if varias else
+          " que todos os aplicativos, sistemas e sites utilizados no computador "
+          "foram reinstalados e testados no micro após a formatação.", False)]
+        if formatacao else
+        [("DECLARO AINDA", True),
+         (" que todos os aplicativos, sistemas e sites utilizados nos computadores "
           "anteriores foram instalados e testados nos micros formatados/substituídos."
           if varias else
           " que todos os aplicativos, sistemas e sites utilizados no computador "
           "anterior foram instalados e testados no micro formatado/substituído.", False)],
     ]
-    if trava:
+    if trava and not formatacao:
         if varias:
             paragrafos.append(
                 [("DECLARO", True), (", pelo presente, que a trava de segurança foi "

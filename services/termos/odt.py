@@ -195,12 +195,33 @@ def _bloco_equipamentos(t: Termo, tab: _Tabelas) -> str:
     return _secao(titulo) + tab.tabela([3.6, 6.7, 6.7], linhas, cabecalho=1)
 
 
+_COLS_FORMATACAO = [4.6, 3.8, 4.3, 4.3]
+
+
+def _bloco_maquinas_formatacao(t: Termo, tab: _Tabelas) -> str:
+    """Formatação (18/12): a máquina é a mesma — uma linha por micro, com o
+    cabeçalho uma vez (repete se a tabela virar a página)."""
+    linhas = [("Linha", [_cab(r) for r, _ in _CAMPOS])]
+    for e in t.maquinas or [Equipamento()]:
+        linhas.append(("Linha", [_val(campo(e)) for _, campo in _CAMPOS]))
+    titulo = ("Estações de trabalho formatadas" if t.varias
+              else "Estação de trabalho formatada")
+    return _secao(titulo) + tab.tabela(_COLS_FORMATACAO, linhas, cabecalho=1)
+
+
+def _bloco_tecnico(t: Termo, tab: _Tabelas) -> str:
+    return _secao("Técnico 2N CATI executante da atividade") + tab.tabela(
+        [3.6, 5.9, 2.0, 5.5], [("Linha", [
+            _rot("Nome completo"), _val(t.tecnico.nome),
+            _rot("Matrícula"), _val(t.tecnico.matricula)])])
+
+
 def _bloco_declaracoes(t: Termo) -> str:
     # Letra pequena (7 pt) nos dois layouts: o que o técnico confere são as
     # máquinas; o texto é padrão (pedido de 10/10).
     return _secao("Declarações") + "".join(
         _p("Termo_Declaracao", _trechos(par))
-        for par in declaracoes(t.backup, t.varias, t.trava))
+        for par in declaracoes(t.backup, t.varias, t.trava, t.formatacao))
 
 
 def _marcado(v: "bool | None", alvo: bool) -> str:
@@ -217,15 +238,15 @@ def _bloco_complemento(t: Termo, tab: _Tabelas) -> str:
     return tab.tabela([3.6, 5.9, 2.0, 5.5], linhas)
 
 
-def _bloco_assinatura(p: Pessoa, tab: _Tabelas, *, com_nome: bool) -> str:
-    """Assinatura de quem acompanhou — UMA vez por termo, no fim, valendo para
-    todas as máquinas. Sem `com_nome` (1 troca) a seção fica só com a linha de
-    assinatura: nome e matrícula já estão em "Usuário recebedor do serviço"."""
-    linhas = [("LinhaAssinatura", [_rot("Assinatura e carimbo (caso possua)"), _val("", 3)])]
-    if com_nome:
-        linhas.insert(0, ("Linha", [_rot("Nome"), _val(p.nome),
-                                    _rot("Matrícula"), _val(p.matricula)]))
-    return _secao("Magistrado(a) ou servidor(a) que acompanhou o serviço") + tab.tabela(
+def _bloco_assinatura(p: Pessoa, tab: _Tabelas) -> str:
+    """Quem assina É quem fica identificado (18/12, padrão dos dois termos):
+    um bloco só, no fim — nome, matrícula e assinatura juntos, UMA vez por
+    termo, valendo para todas as máquinas. Vem o usuário afetado do chamado;
+    se outra pessoa assinar, o técnico diz ao Castiel (ou sai em branco)."""
+    linhas = [("Linha", [_rot("Nome completo"), _val(p.nome),
+                         _rot("Matrícula"), _val(p.matricula)]),
+              ("LinhaAssinatura", [_rot("Assinatura e carimbo (caso possua)"), _val("", 3)])]
+    return _secao("Usuário recebedor / validador do serviço") + tab.tabela(
         [3.6, 5.9, 2.0, 5.5], linhas, inteira=True)
 
 
@@ -233,22 +254,15 @@ def _corpo(t: Termo, tab: _Tabelas) -> str:
     partes = [_p("Termo_Titulo", _txt(t.titulo)),
               _p("Termo_Subtitulo", _txt(t.subtitulo)),
               _bloco_atendimento(t, tab)]
-    if not t.varias:
-        partes += [
-            _secao("Usuário recebedor do serviço"),
-            tab.tabela([3.6, 5.9, 2.0, 5.5], [("Linha", [
-                _rot("Nome completo"), _val(t.recebedor.nome),
-                _rot("Matrícula"), _val(t.recebedor.matricula)])]),
-            _bloco_equipamentos(t, tab),
-            _bloco_declaracoes(t),
-            _bloco_complemento(t, tab),
-        ]
-    else:
-        partes.append(_bloco_equipamentos(t, tab))
-        partes.append(_bloco_declaracoes(t))
-        if t.backup or t.observacoes:
-            partes.append(_bloco_complemento(t, tab))
-    partes.append(_bloco_assinatura(t.recebedor, tab, com_nome=t.varias))
+    equipamentos = _bloco_maquinas_formatacao if t.formatacao else _bloco_equipamentos
+    if t.formatacao:
+        partes.append(_bloco_tecnico(t, tab))
+    partes += [equipamentos(t, tab), _bloco_declaracoes(t)]
+    # Observações sempre com 1 máquina (espaço para escrever à mão); com várias,
+    # só se houver o que pôr (o OneDrive do com backup ou observação dita).
+    if not t.varias or t.backup or t.observacoes:
+        partes.append(_bloco_complemento(t, tab))
+    partes.append(_bloco_assinatura(t.recebedor, tab))
     return "".join(partes)
 
 
