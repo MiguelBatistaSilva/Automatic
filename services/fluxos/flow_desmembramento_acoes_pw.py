@@ -155,13 +155,15 @@ class FluxoPorAcaoPW(FluxoDesmembramentoPW):
             # FASE 1 — criar o filho (Item B + descrição da ação)
             if st == STATUS_PENDENTE:
                 num_filho = self._criar_filho(numero_chamado, _montar_descricao(modelo, row), tombo)
-                if num_filho is None:
-                    self.log(f"{rotulo}: não criado; será retentado.", "error")
+                if not num_filho:
+                    # Sem número = o Assyst não salvou (campo inválido, 18/12):
+                    # fica PENDENTE, nada de Base numa tela não salva.
+                    self.log(f"{rotulo}: não criado (sem número do filho); fica "
+                             "pendente para a próxima execução.", "error")
                     _navegar_para_chamado_pw(self.page, numero_chamado, self.log)
                     continue
-                if num_filho:
-                    _registrar_filho(numero_chamado, num_filho)
-                    filhos_novos.append(num_filho)
+                _registrar_filho(numero_chamado, num_filho)
+                filhos_novos.append(num_filho)
                 marcar_salvo(numero_chamado, index, numero_filho=num_filho)
                 self.log(f"Checkpoint: {rotulo} SALVA. Filho: {num_filho}", "info")
             else:

@@ -585,6 +585,42 @@ _JS_NOMES_DO_DIALOGO = """sel => {
 }"""
 
 
+def _usar_linha_do_dialogo(page, log, campo, sel, sel_cancelar, indice: int,
+                           nome: str) -> bool:
+    """Seleciona a linha `indice` do diálogo de busca e clica OK (18/12).
+    Verificado em tela (R2485728, tombo 304751): o clique na 1ª célula
+    seleciona a linha (`dojoxGridRowSelected`). False = deixa o diálogo
+    aberto para o chamador seguir o caminho de sempre (Cancelar)."""
+    try:
+        dialogo = page.locator(sel_cancelar).locator(
+            "xpath=ancestor::*[contains(@class,'dijitDialog')]")
+        linha = dialogo.locator(".dojoxGridRow").nth(indice)
+        linha.locator("td").first.click(timeout=5000)
+        page.wait_for_timeout(500)
+        if "dojoxGridRowSelected" not in (linha.get_attribute("class") or ""):
+            log(f"'{campo.rotulo}': a linha {nome} não ficou selecionada.", "error")
+            return False
+        page.locator(id_lookup_dialog_usar_selecionado(campo)).click(timeout=5000)
+    except Exception as e:
+        log(f"'{campo.rotulo}': não consegui escolher {nome} no diálogo: {e}", "error")
+        return False
+    # O campo ainda mostra o '*tombo' digitado: espera o NOME chegar.
+    fim = time.monotonic() + 8.0
+    gravado = ""
+    while time.monotonic() < fim:
+        gravado = _valor_gravado(page, sel, timeout_s=1.0)
+        if gravado.endswith(nome):
+            break
+        page.wait_for_timeout(250)
+    else:
+        aberto = page.locator(f"{sel_cancelar}:visible").count() > 0
+        log(f"'{campo.rotulo}': escolhi {nome}, mas o campo ficou {gravado!r}"
+            f"{' (diálogo ainda aberto)' if aberto else ''}.", "error")
+        return False
+    log(f"{campo.rotulo}: {gravado} (2 resultados; o outro era só o tombo)", "success")
+    return True
+
+
 def _preencher_item_b(page, log, prefixo, campo, valor: str,
                       varios: list | None = None,
                       nao_achado: list | None = None) -> bool:
@@ -717,6 +753,13 @@ def _preencher_item_b(page, log, prefixo, campo, valor: str,
                 nomes = []
             tombo = valor.lstrip("*")
             candidatos = sorted({n for n in nomes if n.endswith(tombo)})
+            # 18/12: 2 resultados e um é SÓ o tombo ('304751' + 'N00004220304751')
+            # -> o certo é o nome da máquina (decisão dele). Outros casos: como antes.
+            if len(candidatos) == 2 and tombo in candidatos:
+                escolhido = next(n for n in candidatos if n != tombo)
+                if _usar_linha_do_dialogo(page, log, campo, sel, sel_cancelar,
+                                          nomes.index(escolhido), escolhido):
+                    return True
         if len(candidatos) > 1:
             if varios is not None:
                 varios.extend(candidatos)
