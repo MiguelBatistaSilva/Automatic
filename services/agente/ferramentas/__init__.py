@@ -15,6 +15,7 @@ as funções E as entradas `Ferramenta(...)` do seu assunto:
   lotes.py         Retomar um lote pela metade (lista os pendentes do técnico)
   termos.py        termo de responsabilidade e termo de demanda
   ad.py            Active Directory: consultar, mover de OU, excluir (10/12)
+  sessoes.py       acesso simultâneo: onde o usuário está logado, liberar (18/12)
   __init__.py      junta o catálogo (FERRAMENTAS), esquemas para a IA, executar
 
 Ferramenta nova: entra na lista FERRAMENTAS do arquivo do assunto e, se a
@@ -43,7 +44,8 @@ gravar só com confirmação).
 
 from services.agente.sessao import ErroSessao, Resultado, Sessao
 from services.agente.ferramentas import (
-    acoes, ad, base, bases, despacho, investigacao, lotes, por_fila, requisicao, termos,
+    acoes, ad, base, bases, despacho, investigacao, lotes, por_fila, requisicao, sessoes,
+    termos,
 )
 from services.agente.ferramentas.base import Acao, ChameDeNovo, Ferramenta
 
@@ -102,6 +104,8 @@ _ORDEM = (
     "consultar_ad",
     "mover_maquina_ad",
     "excluir_maquina_ad",
+    "consultar_sessao",
+    "liberar_sessao",
 )
 
 
@@ -115,7 +119,7 @@ def _montar(*listas: list[Ferramenta]) -> dict[str, Ferramenta]:
 FERRAMENTAS: dict[str, Ferramenta] = _montar(
     investigacao.FERRAMENTAS, bases.FERRAMENTAS, requisicao.FERRAMENTAS,
     acoes.FERRAMENTAS, despacho.FERRAMENTAS, termos.FERRAMENTAS,
-    por_fila.FERRAMENTAS, lotes.FERRAMENTAS, ad.FERRAMENTAS,
+    por_fila.FERRAMENTAS, lotes.FERRAMENTAS, ad.FERRAMENTAS, sessoes.FERRAMENTAS,
 )
 
 
@@ -225,6 +229,9 @@ def frase_do_plano(acoes: list[Acao]) -> str:
         elif f == "gerar_termo_formatacao":
             ref = f" do {a.args['chamado']}" if a.args.get("chamado") else ""
             partes.append(f"gerar o termo de formatação{ref}")
+        elif f == "liberar_sessao":
+            n = len(a.args.get("sessoes") or [])
+            partes.append(f"liberar o acesso de {n} usuário(s)")
         elif f == "mover_maquina_ad":
             partes.append(f"mover {_qtd_maquinas(a)} para {a.titulo.split(' para ', 1)[1]} no AD")
         elif f == "excluir_maquina_ad":

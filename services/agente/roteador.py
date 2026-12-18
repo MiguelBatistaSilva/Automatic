@@ -52,7 +52,10 @@ DOMINIOS: dict[str, re.Pattern] = {
     # Active Directory (10/12): consultar_ad, mover_maquina_ad, excluir_maquina_ad.
     # "ou" sozinho não (é a conjunção); "OU tal" vem junto de "move"/"AD".
     "maquinas": re.compile(
-        r"\bad\b|active directory|desabilitad|\bestacoes\b|juizes capital"),
+        r"\bad\b|active directory|desabilitad|\bestacoes\b|juizes capital"
+        # Acesso simultâneo (18/12): consultar_sessao, liberar_sessao.
+        r"|\bsess(ao|oes)\b|\blogad|deslog|acesso simultaneo|logar em duas"
+        r"|duas maquinas|derrubando|conexao cai|profiles"),
     # Termo de Responsabilidade de Instalação e Termo de Tarefa de Demanda (10/10).
     "termos": re.compile(
         r"\btermos?\b|\bbackup\b|troca de (maquina|micro|computador|equipamento|pc)"
