@@ -219,6 +219,29 @@ _SCRIPT_NOMES = r"""
 """
 
 
+# Usuário pelo login (21/12, cartão do liberar_sessao): nome e setor.
+_SCRIPT_USUARIOS = r"""
+  $r = foreach ($l in $p.logins) {
+    Get-ADUser -Filter "SamAccountName -eq '$l'" -Properties DisplayName,Department |
+      ForEach-Object {
+        [pscustomobject]@{ login = $l; nome = [string]$_.DisplayName; setor = [string]$_.Department }
+      }
+  }
+  ConvertTo-Json -InputObject @($r) -Compress -Depth 3
+"""
+
+
+def usuarios(logins: list[str]) -> dict[str, tuple[str, str]]:
+    """login → (nome, setor), só os achados. Login só com dígitos (vai no -Filter).
+    Só leitura; ErroAD se o AD não responder."""
+    logins = [l for l in logins if re.fullmatch(r"\d{3,11}", l or "")]
+    if not logins:
+        return {}
+    saida = _powershell(_SCRIPT_USUARIOS, {"logins": logins})
+    return {d["login"]: (d.get("nome") or "", d.get("setor") or "")
+            for d in (json.loads(saida) if saida else []) if d}
+
+
 def nome_valido(texto: str) -> str:
     """O nome em maiúsculas, ou "" se não serve (ex.: FCB15CRIM333284)."""
     t = (texto or "").strip().upper()

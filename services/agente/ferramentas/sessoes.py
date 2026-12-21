@@ -63,6 +63,41 @@ def _rede(s: su.SessaoUsuario) -> dict[str, bool]:
     return {r.maquina: su.responde(r.maquina) for r in s.ativos if r.maquina}
 
 
+def _nomes(logins: list[str]) -> dict[str, tuple[str, str]]:
+    """login → (nome, setor) do AD, só para o CARTÃO (vai à tela, não à IA).
+    AD fora: {} e o cartão sai só com a matrícula."""
+    from services import active_directory as ad
+    try:
+        return ad.usuarios(logins)
+    except Exception:
+        return {}
+
+
+def _bloco(s: su.SessaoUsuario, ligadas: dict[str, bool], desligar: list[str],
+           nome: tuple[str, str]) -> str:
+    """O usuário no cartão (21/12, pedido dele): nome, máquina, desde e o que vai fazer."""
+    quem, setor = nome
+    cab = (f"**{quem}** ({s.login})" if quem else f"**Matrícula {s.login}**") \
+        + (f" · {setor}" if setor else "")
+    linhas = [cab]
+    for r in s.ativos:
+        if not r.maquina:
+            linhas.append("- **Máquina:** não consta (arquivo de sessão vazio)")
+            continue
+        if not ligadas.get(r.maquina):
+            estado = "desligada"
+        elif r.maquina in desligar:
+            estado = "ligada"
+        else:
+            estado = "ligada, não parece estação de trabalho: NÃO desligo, confira à mão"
+        linhas.append(f"- **Máquina:** {r.maquina} ({estado})")
+        if r.quando:
+            linhas.append(f"- **Logado desde:** {r.quando.replace(' ', ' às ', 1)}")
+    vou = f"desligar {', '.join(desligar)} e apagar" if desligar else "apagar"
+    linhas.append(f"- **Vou:** {vou} o arquivo de sessão")
+    return "\n".join(linhas)
+
+
 def _local_consultar(args: dict) -> str:
     logins, invalidos = _logins(args)
     if not logins:
@@ -83,6 +118,7 @@ def _prep_liberar(args: dict) -> "Acao | str":
     if not logins:
         return "Falta a matrícula (ou CPF) do usuário. Pergunte."
     usar, fora, linhas = [], [f"{i}: matrícula inválida" for i in invalidos], []
+    nomes = _nomes(logins)
     for l in logins:
         try:
             s = su.ler(l)
@@ -94,18 +130,8 @@ def _prep_liberar(args: dict) -> "Acao | str":
         ligadas = _rede(s)
         estacoes = {r.maquina for r in s.ativos if r.maquina and _estacao(r)}
         desligar = [m for m, liga in ligadas.items() if liga and m in estacoes]
-        nao_desligo = [m for m, liga in ligadas.items() if liga and m not in estacoes]
         usar.append({**dataclasses.asdict(s), "desligar": desligar})
-        partes = []
-        if desligar:
-            partes.append(f"DESLIGAR {', '.join(desligar)}")
-        if nao_desligo:
-            partes.append(f"NÃO desligo {', '.join(nao_desligo)} (não parece estação de "
-                          "trabalho: confira à mão)")
-        if not desligar and not nao_desligo:
-            partes.append("máquina não responde")
-        linhas.append(_situacao(s, ligadas) + " → " + "; ".join(partes)
-                      + "; apagar o arquivo de sessão")
+        linhas.append(_bloco(s, ligadas, desligar, nomes.get(l, ("", ""))))
     if not usar:
         return "Nada a liberar: " + "; ".join(fora) + ". Avise o técnico."
     aviso = ""
