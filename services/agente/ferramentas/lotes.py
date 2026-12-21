@@ -26,6 +26,7 @@ _MODOS = {
     "bc":       ("Aplicar base", "base"),
     "completo": ("Desmembrar + base", "desmembrar"),
     "criar":    ("Desmembrar", "desmembrar"),
+    "acoes":    ("Desmembrar por ação", "desmembrar"),
     "itom":     ("Adicionar Itom", "itom"),
     "itemb":    ("Corrigir Item B (app)", "item b"),
     "doc":      ("Importar documento (app)", "documento"),
@@ -61,6 +62,8 @@ def _descrever(h: dict, p: dict) -> str:
     partes = [f"#{h['id']} {rotulo}"]
     if p.get("kb"):
         partes.append(f"base '{p['kb']}'")
+    if p.get("tipo_acoes"):
+        partes.append(p["tipo_acoes"])
     if p.get("chamado_pai"):
         partes.append(f"pai {p['chamado_pai']}")
     else:
@@ -223,12 +226,15 @@ def _cartao(h: dict, p: dict) -> "Acao | str":
         chamados = [c.strip() for c in p.get("filhos_texto", "").splitlines() if c.strip()]
         return bases._prep_aplicar_base({"chamados": chamados, "base": p.get("kb", "")})
 
-    if modo in ("completo", "criar"):
+    if modo in ("completo", "criar", "acoes"):
         tombos = _tombos_do_csv(p.get("csv_texto", ""))
         if tombos is None:
             return (f"O lote #{h['id']} veio da tela com uma planilha de várias colunas: "
                     "retome pela página 'Meus fluxos', botão Retomar. Diga isso ao técnico.")
         pai = p.get("chamado_pai", "")
+        if modo == "acoes":
+            from services.agente.ferramentas.por_acao import montar_cartao
+            return montar_cartao(pai, tombos, p.get("tipo_acoes", ""), p.get("acoes") or [])
         base = p.get("kb") if modo == "completo" else None
         sit = ds.situacao(pai)
         # 10/12: a descrição agora é a do pai inteira; no cartão, só o começo.

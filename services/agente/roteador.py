@@ -37,7 +37,9 @@ DOMINIOS: dict[str, re.Pattern] = {
         r"|analis|triag|item b\b|corrig"
         # Itom (30/10): consultar_maquina. Só "itom": "série"/"hostname"
         # aparecem em todo termo; "tombo" já leva à requisicao, que tem ela.
-        r"|\bitom\b"),
+        r"|\bitom\b"
+        # Desmembramento por ação (18/12): desmembrar_por_acao.
+        r"|\bpor acao\b"),
     # Plantão Judiciário do fim de semana (13/10): criar_plantoes.
     "requisicao": re.compile(r"requisic|tombo|patrimon|matricula|plant(ao|oes)"),
     # Verbo antes OU depois de "fila" ("configura a fila X" / "a fila X

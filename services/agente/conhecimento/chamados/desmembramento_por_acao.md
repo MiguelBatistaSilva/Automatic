@@ -1,6 +1,6 @@
 # Desmembramento por ação
 
-Modelos do modo "Por ação" da página Desmembramento (16/12): a partir de UM
+Modelos do modo "Por ação" da página Desmembramento (16/12) e do Assistente (18/12): a partir de UM
 chamado de referência (ex.: a baixa de imagem e os testes de operacionalidade),
 cada tombo dos Dados de Iteração ganha UM chamado filho POR AÇÃO, cada um com a
 descrição e a Base de Conhecimento daquela ação, e o Item B com o tombo.

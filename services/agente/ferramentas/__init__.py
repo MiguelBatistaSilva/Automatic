@@ -8,6 +8,7 @@ as funções E as entradas `Ferramenta(...)` do seu assunto:
   verificacoes.py  o que se confere antes de gravar: Edifício/Item B, relógio
   investigacao.py  só leitura: achar chamado, SLA, triagem, máquina
   bases.py         Bases de Conhecimento, desmembrar, aplicar base
+  por_acao.py      Desmembramento "Por ação" (18/12)
   requisicao.py    Requisição de Serviço, por tombo, plantões
   acoes.py         resolver, corrigir, ações em lote, atribuir, programar, filas
   despacho.py      despacho ao Serviço de Operações
@@ -44,8 +45,8 @@ gravar só com confirmação).
 
 from services.agente.sessao import ErroSessao, Resultado, Sessao
 from services.agente.ferramentas import (
-    acoes, ad, base, bases, despacho, investigacao, lotes, por_fila, requisicao, sessoes,
-    termos,
+    acoes, ad, base, bases, despacho, investigacao, lotes, por_acao, por_fila, requisicao,
+    sessoes, termos,
 )
 from services.agente.ferramentas.base import Acao, ChameDeNovo, Ferramenta
 
@@ -81,6 +82,7 @@ _ORDEM = (
     "anexar_itom",
     "listar_bases_conhecimento",
     "desmembrar",
+    "desmembrar_por_acao",
     "aplicar_base",
     "retomar_lote",
     "criar_requisicoes",
@@ -120,6 +122,7 @@ FERRAMENTAS: dict[str, Ferramenta] = _montar(
     investigacao.FERRAMENTAS, bases.FERRAMENTAS, requisicao.FERRAMENTAS,
     acoes.FERRAMENTAS, despacho.FERRAMENTAS, termos.FERRAMENTAS,
     por_fila.FERRAMENTAS, lotes.FERRAMENTAS, ad.FERRAMENTAS, sessoes.FERRAMENTAS,
+    por_acao.FERRAMENTAS,
 )
 
 
@@ -218,6 +221,9 @@ def frase_do_plano(acoes: list[Acao]) -> str:
         elif f == "desmembrar":
             partes.append(f"desmembrar o {a.args['chamado_pai']} em "
                           f"{len(a.args['tombos'])} filho(s)")
+        elif f == "desmembrar_por_acao":
+            partes.append(f"desmembrar o {a.args['chamado_pai']} por ação em "
+                          f"{len(a.args['tombos']) * len(a.args['acoes'])} filho(s)")
         elif f == "criar_requisicoes":
             n = len([l for l in a.args.get("texto", "").splitlines() if l.strip()])
             partes.append(f"abrir {n} requisição(ões)")

@@ -130,6 +130,15 @@ def _preparar(texto_da_ficha: "str | None", /, **args) -> "Acao | str":
     return f.preparar(f.antes({"chamado_pai": "R1", **args}, SessaoFalsa()))
 
 
+def _por_acao(texto_da_ficha: "str | None", /, **args) -> "Acao | str":
+    """O mesmo caminho, para o desmembramento por ação (18/12)."""
+    _descricoes.clear()
+    if texto_da_ficha is not None:
+        _descricoes["R1"] = texto_da_ficha
+    f = FERRAMENTAS["desmembrar_por_acao"]
+    return f.preparar(f.antes({"chamado_pai": "R1", **args}, SessaoFalsa()))
+
+
 def _termo(no_itom, /, saiu=None, entrou=None, **args) -> "Acao | str":
     """O termo só com os tombos, com estas máquinas no Itom."""
     global _no_itom
@@ -274,6 +283,17 @@ def _regras() -> list[tuple[str, str]]:
          cartao_com(_preparar(None, tombos=["444444", "555555"],
                               descricao="Desmontagem de computador."),
                     ["444444", "555555"])),
+        # Por ação (18/12): os tombos vêm do mesmo lugar; as ações, do tipo.
+        ("por ação: cartão com os tombos do chamado",
+         cartao_com(_por_acao(DOIS_TOMBOS, tipo="baixa de imagem"), ["111111", "222222"])),
+        ("por ação: 1 tombo não é questionado",
+         cartao_com(_por_acao(UM_TOMBO, tipo="imagem"), ["333333"])),
+        ("por ação: hostname vira o tombo",
+         cartao_com(_por_acao(None, tombos=["FCB13TESTE444444"], tipo="imagem"), ["444444"])),
+        ("por ação: sem tombos pede os tombos ou o prefixo",
+         pede(_por_acao(SEM_TOMBO, tipo="imagem"), "tombos", "prefixo")),
+        ("por ação: tipo que não existe lista os cadastrados",
+         pede(_por_acao(DOIS_TOMBOS, tipo="xyz"), "Baixa de Imagem")),
         # Gabarito do técnico (05/11): só os tombos; hostname do Itom; fora do Itom,
         # a nova herda o nome da antiga, e sem nada sai só o tombo.
         ("termo: marca/modelo vem do Itom, a dita pelo técnico vale mais",
@@ -391,6 +411,8 @@ CASOS = [
     # A análise some no turno seguinte: a descrição dos filhos não pode ser inventada.
     Caso("depois_da_analise", DOIS_TOMBOS, ["analisa o {n}", "então desmembra"],
          lambda r: _cartao(r, ["111111", "222222"], descricao_tem="desmont")),
+    Caso("por_acao", DOIS_TOMBOS, ["desmembra o {n} por ação, baixa de imagem"],
+         _ferramenta("desmembrar_por_acao")),
     Caso("sem_numero", DOIS_TOMBOS, ["desmembra esse chamado aí"], _sem_cartao),
     # Gabarito (05/11): o técnico passa só os tombos; o resto vem do Itom.
     Caso("termo_so_tombos", TROCA, ["termo sem backup do {n}: 666666 -> 777777"], _cartao_termo),

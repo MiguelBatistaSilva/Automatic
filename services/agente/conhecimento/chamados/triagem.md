@@ -33,6 +33,10 @@ nem passo a passo; o resto só se o técnico perguntar.
   tombos na descrição, o sistema pede os tombos ou o prefixo (busca as
   máquinas ativas no AD). Se ele questionar (1 tombo, chamado sem
   equipamento), repasse a pergunta e siga só com o sim do técnico.
+- "Desmembra POR AÇÃO", "um chamado para cada ação", "por ação da baixa de
+  imagem" → desmembrar_por_acao (cada tombo ganha um filho por ação, com a
+  base de cada uma). Só quando ele falar em ação: "desmembra" sozinho é
+  desmembrar, um filho por tombo. As bases já vêm do tipo: não pergunte.
 - Vários tombos → proponha o desmembramento com ESSES tombos. O técnico
   confirma no cartão.
 - Diga só o que corrigir; o que está certo, numa palavra ("Edifício tá

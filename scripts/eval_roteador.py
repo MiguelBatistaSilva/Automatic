@@ -62,6 +62,8 @@ CASOS = [
     # retomar_lote (16/11).
     ("retoma o fluxo de base", {C}),
     ("continua aquele desmembramento que parou", {C}),
+    ("faz o por ação da baixa de imagem", {C}),
+    ("desmembra o R2479463 por ação", {C}),
     ("inicia o atendimento do R2479463", {C}),
     ("programa o R2479463 pra amanhã às 14h, o usuário está em reunião", {C}),
     ("aplica a base de impressora no R2479463", {C}),
