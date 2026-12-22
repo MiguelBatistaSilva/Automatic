@@ -108,8 +108,7 @@ def calcular_sla(historico: list, fila: str = None) -> dict:
         SOMAM (sai e volta = continua de onde parou). Historico sem nenhuma
         fila identificada: conta tudo, como antes, para nao dar falso "no prazo".
     Retorna um dict com: inicio, tempo_gasto_str, tempo_restante_str,
-    estourado, mensagem, fila, violado_em (a fila em que o chamado estava quando
-    o tempo passou do limite; vazio se nao estourou).
+    estourado, mensagem, fila.
     """
     if not historico:
         return {"estourado": False, "mensagem": "Sem historico para calcular."}
@@ -126,15 +125,12 @@ def calcular_sla(historico: list, fila: str = None) -> dict:
     ultimo_marcador = None
     primeira_data = None
     fila_atual = ""
-    violado_em = ""
 
     def correr_ate(fim: datetime) -> None:
-        nonlocal tempo_total, violado_em
+        nonlocal tempo_total
         if not sem_fila and not _mesma_fila(fila_atual, alvo):
             return
         tempo_total += _segundos_uteis(ultimo_marcador, fim, conta_fds)
-        if not violado_em and tempo_total > limite_segundos:
-            violado_em = fila_atual or "Não identificada"
 
     for acao in acoes:
         data_acao = _parse_data(acao.get('data', ''))
@@ -179,7 +175,6 @@ def calcular_sla(historico: list, fila: str = None) -> dict:
         "tempo_restante_str": _formatar_segundos(restante),
         "estourado": estourado,
         "fila": alvo,
-        "violado_em": violado_em,
         "mensagem": (
             f"ESTOURADO há {_formatar_segundos(tempo_total - limite_segundos)}"
             if estourado
